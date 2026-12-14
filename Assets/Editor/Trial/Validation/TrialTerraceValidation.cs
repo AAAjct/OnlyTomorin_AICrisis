@@ -7,6 +7,7 @@ using UnityEngine;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialTerraceValidation
     {
         const BindingFlags All=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
@@ -140,8 +141,9 @@ namespace TomorinTrial.Editor
                 Enter();boss.Teleport(TrialWorld.TerraceCenter);player.Teleport(new Vector3(0,0,26.8f));
                 brain.BeginMove(5);Advance(.18f);
                 typeof(TrialFighter).GetProperty("Action",All).SetValue(player,FighterAction.Heavy);
-                Check(boss.ReceiveHit(player,72,22) && !brain.Attacking && boss.Flinching,
-                    "A heavy strike breaks the blade guard and interrupts the boss");
+                bracedHealth=boss.Health;
+                Check(!boss.ReceiveHit(player,72,22) && brain.Recovering && !boss.Guarding && boss.Health==bracedHealth && boss.Posture==34,
+                    "A frontal heavy opens the blade guard and builds posture without dealing health damage");
 
                 Enter();boss.Teleport(TrialWorld.TerraceCenter);player.Teleport(new Vector3(0,0,26.8f));
                 player.transform.rotation=Quaternion.identity;
@@ -153,6 +155,66 @@ namespace TomorinTrial.Editor
                 for(int i=0;i<16;i++){player.Tick(.01f,input);Step();}
                 Check(player.SuccessfulParries==inputParries+1 && player.Health==player.MaxHealth,
                     "A one-frame guard tap wins over a simultaneous light input and deflects the boss");
+
+                PrepareNeutral(1.65f);
+                brain.BeginMove(1);
+                for(int i=0;i<85 && brain.MoveIndex!=2;i++){Guard(0);Step();}
+                Check(brain.MoveIndex==2 && brain.WindingUp && !boss.Vulnerable,
+                    "Deflecting the first close cut keeps the fast return");
+                for(int i=0;i<85 && !brain.Recovering;i++){Guard(0);Step();}
+                var exchange=brain.CaptureNetwork();
+                Check(brain.Recovering && !boss.Vulnerable && player.ParryEmpowered &&
+                    exchange.terraceOutcome!=0 && Mathf.Approximately(exchange.terraceRecovery,.62f),
+                    "Deflecting the final cut grants the short punish without spending the full posture break");
+                using(var writer=NetworkWriterPool.Get())
+                {
+                    writer.Write(exchange);
+                    using var reader=NetworkReaderPool.Get(writer.ToArraySegment());
+                    var copy=reader.Read<TrialChampionState>();
+                    Check(copy.terraceOutcome==exchange.terraceOutcome && copy.terraceRecovery==exchange.terraceRecovery,
+                        "Final deflect and its recovery round-trip through Mirror");
+                }
+                ClearHold.Invoke(player,null);
+                input.ApplyNetwork(new TrialControls{pressed=1});
+                player.Tick(.01f,input);
+                input.ApplyNetwork(default);
+                Check(player.Action==FighterAction.Light && player.Combo==0 && player.ParryEmpowered,
+                    "Explicit light starts a short counter and keeps the earned empowerment");
+                float beforeCounter=boss.Health;
+                for(int i=0;i<50 && boss.Health==beforeCounter && brain.Recovering;i++)
+                {
+                    player.Tick(.01f,input);
+                    Step();
+                }
+                Check(boss.Health<beforeCounter && brain.Recovering,"The short counter connects at the actual duel spacing");
+
+                PrepareNeutral(2f);
+                Cooldown.SetValue(brain,6f);
+                input.ApplyNetwork(new TrialControls{pressed=1});
+                player.Tick(.01f,input);
+                Check(player.Action==FighterAction.Light,"A player light starts before the defense-only check");
+                input.ApplyNetwork(default);
+                for(int i=0;i<9;i++)player.Tick(.01f,input);
+                input.ApplyNetwork(new TrialControls{pressed=TrialControls.GuardPress,held=1});
+                player.Tick(.01f,input);
+                input.ApplyNetwork(new TrialControls{held=1});
+                for(int i=0;i<28;i++)player.Tick(.01f,input);
+                Check(player.Action==FighterAction.Free && player.Guarding,
+                    "Holding guard beyond the weave delay does not launch a sword art in the terrace");
+                input.ApplyNetwork(default);
+
+                PrepareNeutral(1.9f);
+                brain.BeginMove(9);
+                Advance(.65f);
+                player.Teleport(boss.transform.position+Vector3.right*1.6f);
+                Physics.SyncTransforms();
+                Advance(.40f);
+                Vector3 heavyEnd=boss.transform.position;
+                Advance(.40f);
+                Check(brain.Recovering && player.Health==player.MaxHealth &&
+                    Vector3.Distance(heavyEnd,boss.transform.position)<.04f &&
+                    Mathf.Approximately(brain.CaptureNetwork().terraceRecovery,1.05f),
+                    "A lateral dodge of the heavy cut exposes a planted recovery");
 
                 Enter();boss.Teleport(TrialWorld.TerraceCenter);player.Teleport(new Vector3(0,0,30));
                 brain.BeginMove(7);Advance(.65f);
@@ -243,15 +305,30 @@ namespace TomorinTrial.Editor
 
                 Enter();player.Teleport(new Vector3(0,0,25));brain.BeginMove(9);Advance(.23f);
                 typeof(TrialFighter).GetProperty("Action",All).SetValue(player,FighterAction.Heavy);
-                Check(boss.ReceiveHit(player,72,22) && boss.Vulnerable && !brain.Attacking,
-                    "A heavy hit interrupts the exposed charge");
+                Check(boss.ReceiveHit(player,72,22) && brain.Recovering && !boss.Vulnerable && boss.Posture==33,
+                    "Interrupting an exposed charge grants a normal punish window without a free execution");
+
+                Enter();
+                for(int i=1;i<=3;i++)
+                {
+                    PlaceDuel(TrialWorld.TerraceCenter,Vector3.forward,1.8f);
+                    brain.BeginMove(9);Advance(.66f);
+                    player.Teleport(boss.transform.position+brain.Heading*1.8f+Vector3.right*2.24f);
+                    Until(()=>brain.Recovering,"A committed charge misses a lateral exit");
+                    player.Teleport(boss.transform.position+Vector3.Cross(Vector3.up,brain.Heading)*1.55f);
+                    ObserveAction(FighterAction.Heavy);
+                    Check(boss.ReceiveHit(player,72,22) && (i<3?boss.Posture==42*i:boss.Vulnerable),
+                        "A flank heavy converts charge recovery into posture pressure "+i);
+                }
 
                 Enter();player.Teleport(new Vector3(0,0,25));brain.BeginMove(2);
-                boss.ReceiveHit(player,boss.MaxHealth*.5f,0);
-                Until(()=>brain.Recovering,"Reaching half health preserves the current recovery");
+                boss.ReceiveHit(player,boss.MaxHealth*.46f,10);
+                Until(()=>brain.Recovering,"Crossing 55 percent preserves the current recovery");
                 Check(!brain.TerraceChangingPhase,"Phase transition waits out the punish window");
                 Until(()=>brain.TerraceChangingPhase,"Phase transition begins after recovery");
-                Check(!boss.ReceiveHit(player,50,10),"Only the transition protects the boss from damage");
+                float phaseHealth=boss.Health, phasePosture=boss.Posture;
+                Check(boss.ReceiveHit(player,50,10) && boss.Health<phaseHealth && boss.Posture==phasePosture && !boss.Flinching,
+                    "Changing phase takes health damage without flinching or changing posture");
                 var snapshot=brain.CaptureNetwork();
                 using(var writer=NetworkWriterPool.Get())
                 {
@@ -261,11 +338,48 @@ namespace TomorinTrial.Editor
                     Check(copy.terracePhase==snapshot.terracePhase && copy.hazards.Length==0,"Transition clock round-trips through Mirror");
                 }
                 Until(()=>brain.Phase==2,"The encounter reaches phase two");
+                Check(boss.Posture==phasePosture,"Posture pressure carries across the phase change");
                 // The manual simulation advances the boss clock without advancing the player's hit immunity clock.
                 typeof(TrialPlayer).GetField("hurtUntil",All).SetValue(player,0f);
-                player.Teleport(boss.transform.position+boss.transform.forward*1.9f);
+                PlaceDuel(TrialWorld.TerraceCenter,Vector3.forward,1.8f);
                 brain.BeginMove(1);
-                Until(()=>brain.MoveIndex==10,"The phase-two close exchange leads naturally into the downbeat");
+                Until(()=>brain.MoveIndex==13,"The phase-two close exchange leads naturally into the step-back return");
+                Vector3 stepStart=boss.transform.position, stepHeading=brain.Heading;
+                Advance(.29f);
+                Check(Vector3.Dot(stepStart-boss.transform.position,stepHeading)>.55f && brain.WindingUp,
+                    "The return retreats visibly before the hit");
+                Advance(.13f);locked=brain.Heading;
+                player.Teleport(boss.transform.position+Vector3.Cross(Vector3.up,locked)*2f);
+                hp=player.Health;
+                Until(()=>brain.Recovering,"A late sidestep leaves the return in full recovery");
+                Check(brain.MoveIndex==13 && player.Health==hp && Vector3.Angle(locked,brain.Heading)<.1f,
+                    "The return does not turn after the committed direction");
+                snapshot=brain.CaptureNetwork();
+                using(var writer=NetworkWriterPool.Get())
+                {
+                    writer.Write(snapshot);
+                    using var reader=NetworkReaderPool.Get(writer.ToArraySegment());
+                    var copy=reader.Read<TrialChampionState>();
+                    Check(copy.move==13 && copy.heading==locked && copy.terraceRecovery==snapshot.terraceRecovery,
+                        "The step-back return and its locked heading round-trip through Mirror");
+                }
+                ObserveAction(FighterAction.Free);
+                typeof(TrialFighter).GetProperty("Health",All).SetValue(player,player.MaxHealth*.5f);
+                hp=player.Health;
+                input.ApplyNetwork(new TrialControls{pressed=8});
+                player.Tick(.01f,input);
+                input.ApplyNetwork(default);
+                Check(player.Action==FighterAction.Heal,"The player can choose to heal in the return's recovery");
+                for(int i=0;i<97;i++) {player.Tick(.01f,input);Step();}
+                Check(player.Health>hp && player.Action==FighterAction.Free && !brain.Attacking,
+                    "The locked miss leaves enough time to finish healing without a follow-up");
+
+                PlaceDuel(TrialWorld.TerraceCenter,Vector3.forward,1.8f);
+                typeof(TrialPlayer).GetField("hurtUntil",All).SetValue(player,0f);
+                brain.BeginMove(1);
+                for(int i=0;i<100 && brain.MoveIndex==1;i++){Guard(0);Step();}
+                Check(brain.MoveIndex==2,"A precision first parry retains the ordinary fast return in phase two");
+                typeof(TrialPlayer).GetField("hurtUntil",All).SetValue(player,0f);
                 brain.BeginMove(10);Advance(.12f);
                 snapshot=brain.CaptureNetwork();
                 using(var writer=NetworkWriterPool.Get())
@@ -293,15 +407,30 @@ namespace TomorinTrial.Editor
                     "The wheel cut steps back and leaves a punish window");
 
                 PrepareNeutral(5.4f);
+                Decide("The boss closes a neutral mid-range gap on its own");
+                int spacingOpener=brain.MoveIndex;
+                Check(spacingOpener==0 || spacingOpener==7,"Neutral mid-range spacing draws a committed approach");
+                PrepareNeutral(5.4f);
                 ObserveAction(FighterAction.Heal);
                 Decide("Mid-range decision runs on the encounter tick");
-                Check(brain.MoveIndex==0,"The boss does not react on the first frame of a heal");
+                Check(brain.MoveIndex==spacingOpener,"The boss does not react on the first frame of a heal");
                 PrepareNeutral(5.4f);
                 ObserveAction(FighterAction.Heal);
                 Advance(.21f);
                 PlaceDuel(TrialWorld.TerraceCenter,Vector3.forward,5.4f);
                 Decide("The boss selects a move after observing the heal");
-                Check(brain.MoveIndex==7,"A committed mid-range heal draws a pursuit thrust");
+                Check(brain.MoveIndex==spacingOpener,"A committed mid-range heal draws the same spacing-based opener");
+
+                PrepareNeutral(3.6f);
+                Decide("The boss attacks across the gap between close cuts and the opening dash");
+                Check(brain.MoveIndex==7,"The neutral gap draws a sidestep-readable thrust");
+
+                PrepareNeutral(1.05f);
+                Decide("The boss initiates at short sword range");
+                Check(brain.MoveIndex==1,"The first close opener teaches the paired cut");
+                brain.CancelAttack();
+                Decide("The boss chooses again at short sword range");
+                Check(brain.MoveIndex==4 || brain.MoveIndex==3,"Short range also has an alternate opener");
 
                 PrepareNeutral(2.6f);
                 Guard(.5f);
@@ -359,6 +488,16 @@ namespace TomorinTrial.Editor
                 player.Teleport(boss.transform.position+brain.Heading*7.4f);
                 Until(()=>brain.Recovering,"A backstep beyond the branch's reach leaves the boss in recovery");
                 Check(brain.MoveIndex==1,"The boss does not extend a missed attack past its follow-up reach");
+
+                Enter();brain.BeginMove(2);
+                boss.ReceiveHit(player,boss.MaxHealth*.46f,0);
+                Until(()=>brain.TerraceChangingPhase,"A second exchange reaches the phase transition");
+                Check(boss.ReceiveHit(player,boss.Health+10,0) && !boss.Alive && !brain.TerraceChangingPhase &&
+                    brain.ActiveHazards==0 && game.Mode==TrialMode.Victory,
+                    "A lethal transition hit ends the encounter and clears the phase animation");
+                Enter();
+                Check(brain.Phase==1 && boss.Posture==0 && boss.Health==boss.MaxHealth,
+                    "Retry after a transition kill restores full health, posture and phase one");
 
                 Debug.Log($"Crimson Sword Terrace passed {results.Count} checks.");
                 return string.Join("\n",results);

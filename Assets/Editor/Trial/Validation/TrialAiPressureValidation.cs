@@ -9,6 +9,7 @@ using UnityEngine.SceneManagement;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialAiPressureValidation
     {
         public static string Status {get;private set;}="Idle";
@@ -272,15 +273,15 @@ namespace TomorinTrial.Editor
         static void ValidateDisplaySettings(TrialSettingsPanel panel)
         {
             Check(panel,"Shared display settings exist in "+SceneManager.GetActiveScene().name);
-            bool hadFrame=PlayerPrefs.HasKey("Ink.MobileFrameRate"),hadSync=PlayerPrefs.HasKey("Ink.VSync");
-            int frame=PlayerPrefs.GetInt("Ink.MobileFrameRate",60),sync=PlayerPrefs.GetInt("Ink.VSync",0);
+            bool hadFrame=TrialSave.HasKey("Ink.MobileFrameRate"),hadSync=TrialSave.HasKey("Ink.VSync");
+            int frame=TrialSave.GetInt("Ink.MobileFrameRate",60),sync=TrialSave.GetInt("Ink.VSync",0);
             try
             {
                 panel.Show();UnityEngine.UI.Button frameButton=null,syncButton=null;
                 foreach(var button in panel.GetComponentsInChildren<UnityEngine.UI.Button>())
                 {if(button.name=="Frame rate limit")frameButton=button;if(button.name=="VSync")syncButton=button;}
                 Check(frameButton && syncButton,"Frame cap and VSync buttons are visible");
-                TrialPreferences.VSyncEnabled=false;PlayerPrefs.SetInt("Ink.MobileFrameRate",0);
+                TrialPreferences.VSyncEnabled=false;TrialSave.SetInt("Ink.MobileFrameRate",0);
                 foreach(int expected in new[]{30,60,90,120,144,0,30})
                 {
                     frameButton.onClick.Invoke();Check(TrialPreferences.MobileFrameRate==expected,"Frame cap cycles to "+expected);
@@ -288,7 +289,7 @@ namespace TomorinTrial.Editor
                 }
                 syncButton.onClick.Invoke();Check(TrialPreferences.VSyncEnabled && QualitySettings.vSyncCount==1 && Application.targetFrameRate==-1,"VSync enables immediately and takes precedence");
                 syncButton.onClick.Invoke();Check(!TrialPreferences.VSyncEnabled && QualitySettings.vSyncCount==0 && Application.targetFrameRate==30,"Disabling VSync restores selected cap");
-                Check(PlayerPrefs.GetInt("Ink.VSync")==0 && PlayerPrefs.GetInt("Ink.MobileFrameRate")==30,"Display choices persist in PlayerPrefs");
+                Check(TrialSave.GetInt("Ink.VSync")==0 && TrialSave.GetInt("Ink.MobileFrameRate")==30,"Display choices persist in eSave");
                 Check(TrialPowerBudget.Budget(0,true,true,false)==-1 && TrialPowerBudget.Budget(0,true,true,true)==-1,"Unlimited survives combat and LAN frame budgeting");
                 Check(TrialPowerBudget.Budget(30,true,true,true)==30,"LAN honors explicit 30 FPS choice");
                 Check(TrialPowerBudget.Budget(0,false,true,false)==30 && TrialPowerBudget.Budget(0,true,false,false)==15,"Unlimited retains solo idle and background power saving");
@@ -298,9 +299,9 @@ namespace TomorinTrial.Editor
             }
             finally
             {
-                panel.Hide();if(hadFrame)PlayerPrefs.SetInt("Ink.MobileFrameRate",frame);else PlayerPrefs.DeleteKey("Ink.MobileFrameRate");
-                if(hadSync)PlayerPrefs.SetInt("Ink.VSync",sync);else PlayerPrefs.DeleteKey("Ink.VSync");
-                PlayerPrefs.Save();TrialPreferences.ApplyMobileFrameRate();
+                panel.Hide();if(hadFrame)TrialSave.SetInt("Ink.MobileFrameRate",frame);else TrialSave.DeleteKey("Ink.MobileFrameRate");
+                if(hadSync)TrialSave.SetInt("Ink.VSync",sync);else TrialSave.DeleteKey("Ink.VSync");
+                TrialSave.Save();TrialPreferences.ApplyMobileFrameRate();
             }
         }
     }

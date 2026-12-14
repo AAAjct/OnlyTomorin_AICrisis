@@ -9,6 +9,7 @@ using UnityEngine.SceneManagement;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialBossPressureValidation
     {
         static IEnumerator routine;

@@ -26,7 +26,7 @@ namespace TomorinTrial
             get
             {
                 if(statusWave!=Wave || statusKills!=Kills || statusBosses!=BossesDefeated)
-                {statusWave=Wave;statusKills=Kills;statusBosses=BossesDefeated;status=game.IsBossRush?$"Boss 连战  {Mathf.Min(BossCount,BossesDefeated+1)} / {BossCount} · 药瓶仅有初始 3 瓶":$"无尽雾潮 · 第 {Wave} 波{(Wave>0 && Wave%5==0?" · 精英来袭":"")}  击杀 {Kills}";}
+                {statusWave=Wave;statusKills=Kills;statusBosses=BossesDefeated;status=game.IsBossRush?$"Boss 连战  {Mathf.Min(BossCount,BossesDefeated+1)} / {BossCount} · 药瓶仅有初始 3 瓶":$"{TrialChampionCatalog.LevelName(game.Level)} · 第 {Wave} 波{(Wave>0 && Wave%5==0?" · 精英来袭":"")}  击杀 {Kills}";}
                 return status;
             }
         }

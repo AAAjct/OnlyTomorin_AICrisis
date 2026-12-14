@@ -6,6 +6,8 @@ namespace TomorinTrial
     {
         const float ChampionArenaHalfExtent=24;
         const float ChampionArenaWallThickness=.5f;
+        internal const float HarborLaneEdge=6;
+        internal const float HarborHalfWidth=15;
 
         void BuildChampionArena(TrialLevel level)
         {
@@ -18,6 +20,7 @@ namespace TomorinTrial
             }
             RenderSettings.fogDensity=.008f;
             var accent=level==TrialLevel.Twins?Gold:level==TrialLevel.Taffy?Steel:level==TrialLevel.Penguin?Steel:Water;
+            float wallX=championArenaHalfWidth=level==TrialLevel.Taffy?HarborHalfWidth:ChampionArenaHalfExtent;
             Box("48m arena foundation",new Vector3(0,-.65f,25),new Vector3(50,1.2f,50),DarkStone);
             Box("Continuous walkable arena",new Vector3(0,-.16f,25),new Vector3(48,.28f,48),Stone);
             for(int x=-11;x<=11;x++)for(int z=1;z<=24;z++)
@@ -27,16 +30,17 @@ namespace TomorinTrial
             }
             for(int side=-1;side<=1;side+=2)
             {
-                PerimeterWall("Arena edge rail",TerraceCenter+new Vector3(side*ChampionArenaHalfExtent,1,0),new Vector3(ChampionArenaWallThickness,2,49));
-                Box("Rail inlay",new Vector3(side*24,2.04f,25),new Vector3(.6f,.08f,49),accent,false);
-                for(int z=3;z<=47;z+=4)Box("Boundary post",new Vector3(side*24,1.35f,z),new Vector3(.85f,2.7f,.85f),accent,false);
+                PerimeterWall("Arena edge rail",TerraceCenter+new Vector3(side*wallX,1,0),new Vector3(ChampionArenaWallThickness,2,49));
+                Box("Rail inlay",new Vector3(side*wallX,2.04f,25),new Vector3(.6f,.08f,49),accent,false);
+                for(int z=3;z<=47;z+=4)Box("Boundary post",new Vector3(side*wallX,1.35f,z),new Vector3(.85f,2.7f,.85f),accent,false);
             }
             PerimeterWall("North boundary",TerraceCenter+new Vector3(0,1,ChampionArenaHalfExtent),new Vector3(48,2,ChampionArenaWallThickness));
             PerimeterWall("South boundary",TerraceCenter+new Vector3(0,1,-ChampionArenaHalfExtent),new Vector3(48,2,ChampionArenaWallThickness));
             Gate=new GameObject("Boss challenge unlocked");Gate.transform.SetParent(Root,false);Gate.SetActive(false);
             ArenaEntrance=new GameObject("Challenge active");ArenaEntrance.transform.SetParent(Root,false);ArenaEntrance.SetActive(false);
-            Ring(new Vector3(0,.035f,25),16,.055f,accent);Ring(new Vector3(0,.04f,25),15.7f,.025f,Gold);
-            if(level==TrialLevel.Twins || level==TrialLevel.Endless || level==TrialLevel.BossRush)LotusCourt();
+            bool lotus=level is TrialLevel.Twins or TrialLevel.Endless or TrialLevel.BossRush;
+            if(!lotus && level!=TrialLevel.Taffy){Ring(new Vector3(0,.035f,25),16,.055f,accent);Ring(new Vector3(0,.04f,25),15.7f,.025f,Gold);}
+            if(lotus)LotusCourt();
             else if(level==TrialLevel.Taffy)BallisticsHarbor();
             else if(level==TrialLevel.Penguin)GlacialForge();
             else if(level==TrialLevel.Remnant)RemnantSanctum();
@@ -44,8 +48,8 @@ namespace TomorinTrial
             RenderSettings.skybox.SetColor("_HorizonColor",RenderSettings.fogColor*1.6f);
             RenderSettings.skybox.SetColor("_ZenithColor",level==TrialLevel.Twins?new Color(.18f,.28f,.36f):level==TrialLevel.Penguin?new Color(.19f,.35f,.47f):level==TrialLevel.YaYa?new Color(.055f,.035f,.13f):new Color(.02f,.08f,.12f));
             RenderSettings.ambientEquatorColor=RenderSettings.ambientSkyColor*.68f;RenderSettings.ambientGroundColor=RenderSettings.ambientSkyColor*.35f;
-            Shrine();
             BatchStaticGeometry();
+            if(lotus)ImportCourt("LotusGrove");
         }
         void RemnantSanctum()
         {
@@ -64,19 +68,7 @@ namespace TomorinTrial
         {
             Stone.SetColor("_BaseColor",new Color(.33f,.32f,.24f));
             RenderSettings.fogColor=new Color(.22f,.26f,.28f);RenderSettings.ambientSkyColor=new Color(.58f,.48f,.4f);
-            for(int side=-1;side<=1;side+=2)
-            {
-                Box("Lotus reflecting water",new Vector3(side*20,.02f,25),new Vector3(4,.06f,31),Water,false);
-                for(int i=0;i<6;i++)
-                {
-                    float z=11+i*5;Tree(new Vector3(side*26,0,z),1.7f);Lantern(new Vector3(side*18.2f,0,z),true);
-                    var petal=Part("Lotus leaf",PrimitiveType.Cylinder,Root,new Vector3(side*20,.07f,z),new Vector3(1.4f,.025f,1.4f),Leaf);
-                    Part("Lotus heart",PrimitiveType.Sphere,Root,new Vector3(side*20,.2f,z),new Vector3(.38f,.25f,.38f),Gold);
-                }
-            }
-            Temple(new Vector3(0,0,55),17,9);Torii(new Vector3(0,0,44),10);
-            Ring(new Vector3(-7,.05f,25),5,.065f,Gold);Ring(new Vector3(7,.05f,25),5,.065f,Steel);
-            for(int i=0;i<8;i++){float a=i*Mathf.PI/4;Box("Twin lotus inlay",new Vector3(Mathf.Sin(a)*12,.05f,25+Mathf.Cos(a)*12),new Vector3(.18f,.05f,2),Gold,false).localEulerAngles=new Vector3(0,i*45,0);}
+            RenderSettings.fogDensity=.015f;
         }
         void BallisticsHarbor()
         {
@@ -93,12 +85,14 @@ namespace TomorinTrial
                 Box("Crane tower",new Vector3(side*34,12,40),new Vector3(2,24,2),Gold,false);
                 Box("Crane boom",new Vector3(side*24,24,40),new Vector3(25,1,1),Gold,false);
                 Box("Suspended cable",new Vector3(side*15,18,40),new Vector3(.07f,12,.07f),Steel,false);
-                for(int z=15;z<=35;z+=20)
+                for(int z=18;z<=34;z+=16)
                 {
-                    Box("Ballistic cover",new Vector3(side*10,1.05f,z),new Vector3(3,2.1f,2.4f),DarkStone);
-                    Box("Cover luminous cap",new Vector3(side*10,2.12f,z),new Vector3(3.1f,.08f,2.5f),Glow,false);
+                    Box("Pulse cover",new Vector3(side*11,1.05f,z),new Vector3(2.6f,2.1f,2.4f),DarkStone);
+                    Box("Cover luminous cap",new Vector3(side*11,2.12f,z),new Vector3(2.7f,.08f,2.5f),Glow,false);
                 }
-                for(int z=4;z<48;z+=4)Box("Runway stripe",new Vector3(side*3.5f,.06f,z),new Vector3(.14f,.04f,1.8f),Gold,false);
+                Box("Conductor lane boundary",new Vector3(side*HarborLaneEdge,.038f,25),new Vector3(.16f,.04f,47),Steel,false);
+                for(int z=5;z<=45;z+=5)
+                    Box("Conductor cross tie",new Vector3(side*HarborLaneEdge,.045f,z),new Vector3(.74f,.03f,.13f),Gold,false);
             }
             for(int i=-2;i<=2;i++)Box("Harbor skyline",new Vector3(i*13,7+Mathf.Abs(i)*2,65),new Vector3(8,14+Mathf.Abs(i)*4,6),DarkStone,false);
         }

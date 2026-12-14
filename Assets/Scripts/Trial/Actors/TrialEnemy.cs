@@ -9,7 +9,7 @@ namespace TomorinTrial
         public float BodyRadius => IsBoss?.75f:RunGuardKind==TrialRunGuardKind.Takosaki?.62f:.38f;
         public bool Awakened { get; private set; }
         public bool PhaseTwo => IsBoss && Health < MaxHealth * .55f;
-        public string DisplayName => Champion?TrialChampionCatalog.Name(Champion.Kind):IsBoss?"大肥鱼 · DeepSeek":RunGuardKind switch
+        public string DisplayName => Champion?TrialChampionCatalog.Name(Champion.Kind):IsBoss?"司潮者 · 沧溟":RunGuardKind switch
         {
             TrialRunGuardKind.DoroXueLian => "雪莲 · 冰咒师",
             TrialRunGuardKind.Takosaki => "章鱼小祥 · 潮击",
@@ -47,6 +47,7 @@ namespace TomorinTrial
                 flinchCooldown=.42f;MoveBlend=0;
                 return;
             }
+            if(Boss && Boss.WaterDuel && Boss.Skill!=DeepFishSkill.None && !Boss.Recovering)return;
             if(MaintainsInitiativeAgainst(attacker))return;
             FlinchRemaining=attacker && attacker.Action==FighterAction.Heavy?.22f:.13f;
             // Later phases can finish their telegraphed strings under light pressure.
@@ -82,11 +83,12 @@ namespace TomorinTrial
                 if(Champion)Champion.BreakPressure();
                 else if(Boss){Boss.CancelAttack();Boss.StartSkill(DeepFishSkill.ReverseTail);}
                 game.Effects.Burst(transform.position+Vector3.up,new Color(.3f,.85f,1),40);
-                if(game.Player.LockTarget==this)game.Hud.Notify("破围反击 · 蓝光护身，准备闪避或弹反",1.5f);
+                if(game.Player.LockTarget==this && !(Champion && Champion.IsRemnant))game.Hud.Notify("破围反击 · 蓝光护身，准备闪避或弹反",1.5f);
             }
         }
         void RecordPressure(TrialFighter attacker)
         {
+            if(Boss && Boss.WaterDuel)return;
             if(!IsBoss || !(attacker is TrialPlayer) || resolveCooldown>0 || !Alive)return;
             if(pressureClock-lastPressureHit>1.1f){pressureHits=0;pressureStarted=pressureClock;}
             lastPressureHit=pressureClock;pressureHits++;
@@ -98,7 +100,7 @@ namespace TomorinTrial
         {
             IsBoss=true;Spawn=point;transform.position=point;
             bool terrace=kind==ChampionKind.Anon;
-            Configure(owner,terrace?TerraceHealth:TrialChampionCatalog.Health(kind),100,.48f,1.9f);PostureLimit=terrace?100:kind==ChampionKind.Remnant?340:180;
+            Configure(owner,terrace?TerraceHealth:TrialChampionCatalog.Health(kind),100,kind==ChampionKind.Remnant?.92f:.48f,kind==ChampionKind.Remnant?5.04f:1.9f);PostureLimit=terrace?100:kind==ChampionKind.Remnant?340:180;
             Champion=gameObject.AddComponent<TrialChampion>();Champion.Initialize(this,owner,kind,model);
             Visual=Champion.Visual;renderers=Visual.GetComponentsInChildren<Renderer>();name=DisplayName;transform.rotation=Quaternion.Euler(0,180,0);
         }
@@ -160,9 +162,11 @@ namespace TomorinTrial
             }
             if(Boss)
             {
+                if(game.FishEntering)return;
+                if(Boss.Diving){ActionTime+=dt;Boss.Tick(dt);return;}
                 if(!Alive){ActionTime+=dt;Boss.Tick(dt);return;}
                 TickBase(dt);
-                if(!Awakened && game.GateOpen && Vector3.Distance(game.CombatTarget.transform.position-new Vector3(0,0,25),Vector3.zero)<8.5f)
+                if(!Awakened && game.GateOpen && (game.Level==TrialLevel.BigFish || Vector3.Distance(game.CombatTarget.transform.position-new Vector3(0,0,25),Vector3.zero)<8.5f))
                 {Awakened=true;game.SealArena();}
                 Boss.Tick(dt);return;
             }
@@ -256,12 +260,20 @@ namespace TomorinTrial
         public override TrialActorState CaptureNetwork(int id){var state=base.CaptureNetwork(id);state.enemyKind=(byte)(Champion?2+(int)Champion.Kind:IsBoss?1:(int)RunGuardKind);state.recoil=Recoil;state.bossResolve=resolveTime;state.bossFlinch=FlinchRemaining;state.headSevered=frogRig && frogRig.HeadSevered;state.spellExecuted=!Visual.gameObject.activeSelf;return state;}
 
         public override bool ReceiveHit(TrialFighter attacker,float damage,float postureDamage,bool unblockable=false)
-            =>ReceiveEnemyHit(attacker,damage,postureDamage,unblockable,awardSpellEnergy:true);
+            {
+            if(attacker is TrialPlayer && attacker.Action==FighterAction.Heavy && !Vulnerable &&
+                (Boss && Boss.Recovering || Champion && !Champion.TerraceDuel && Champion.Recovering))
+            {
+                Vector3 approach=Vector3.ProjectOnPlane(attacker.transform.position-transform.position,Vector3.up);
+                postureDamage*=Vector3.Dot(transform.forward,approach.normalized)<.25f?2.2f:1.5f;
+            }
+            return ReceiveEnemyHit(attacker,damage,postureDamage,unblockable,awardSpellEnergy:true);
+        }
 
         bool ReceiveEnemyHit(TrialFighter attacker,float damage,float postureDamage,bool unblockable,bool awardSpellEnergy)
         {
             if(!Alive || (!IsBoss && CoffinSealed) || (IsBoss && !game.GateOpen))return false;
-            if(Champion && Champion.TerraceDuel && (!Awakened || Champion.TerraceChangingPhase))return false;
+            if(Champion && Champion.TerraceDuel && !Awakened)return false;
             if(attacker is TrialPlayer && Invulnerable)return false;
             if(attacker is TrialPlayer runPlayer)damage=runPlayer.ModifyRunDamage(this,damage,ref postureDamage);
             bool exposed=Vulnerable;
@@ -292,13 +304,14 @@ namespace TomorinTrial
                     Champion.TryCounter(attacker.Action==FighterAction.Heavy);
                 bool swordGuard=!counterStance && !exposed && Champion.TryGuardHit(attacker,unblockable);
                 Impact(attacker,damage*(exposed?1.65f:countered?.15f:swordGuard?.18f:braced?.65f:1));
-                if(attacker && !ResolveActive)Recoil=Vector3.ProjectOnPlane(transform.position-attacker.transform.position,Vector3.up).normalized*(attacker.Action==FighterAction.Heavy?1.0f:.65f);
+                if(attacker && !ResolveActive && !Champion.RemnantArmored)Recoil=Vector3.ProjectOnPlane(transform.position-attacker.transform.position,Vector3.up).normalized*(attacker.Action==FighterAction.Heavy?1.0f:.65f);
                 if(!Alive){Champion.CancelAttack(true);game.OnEnemyDied(this,attacker as TrialPlayer,awardSpellEnergy);return true;}
                 Awakened=true;if(!ResolveActive)AddChampionPosture(postureDamage*(swordGuard?1.2f:countered||braced?.35f:.75f));
-                if(!countered && !swordGuard)HitFlinch(attacker);
+                if(!countered && !swordGuard && !Champion.RemnantArmored)HitFlinch(attacker);
                 RecordPressure(attacker);return true;
             }
             if(!IsBoss && attacker){Recoil=Vector3.ProjectOnPlane(transform.position-attacker.transform.position,Vector3.up).normalized*Mathf.Clamp(damage*.045f,1,4);recoilVelocity=Recoil;}
+            if(Boss && Boss.WaterDuel && Boss.Recovering){damage*=1.2f;postureDamage*=1.35f;}
             Impact(attacker,damage*(exposed?1.65f:braced?.65f:1)*(Boss && Boss.Boon==TrialBossBoon.IronScales?.92f:1));
             if(!Alive) {game.OnEnemyDied(this,attacker as TrialPlayer,awardSpellEnergy);return true;}
             if(IsBoss && !Awakened)game.SealArena();
@@ -395,6 +408,12 @@ namespace TomorinTrial
         internal void BossGuard(bool value){Guarding=value;}
         internal void ApplyKillGrowth()
         {float previousMax=MaxHealth,previousHealth=Health;ScaleForParty(game.PartySize);Health=Mathf.Min(MaxHealth,previousHealth+MaxHealth-previousMax+previousMax*.08f);}
+        internal void SwimTo(Vector3 point,bool surfaced)
+        {
+            motor.enabled=false;
+            transform.position=point;
+            if(surfaced){verticalSpeed=0;motor.enabled=true;}
+        }
         internal void BossMove(Vector3 velocity,float dt)=>Move(velocity,dt);
         internal void BossFace(Vector3 direction,float speed,float dt)=>Turn(direction,speed,dt);
         internal void BossMotion(float movement){MoveBlend=Mathf.MoveTowards(MoveBlend,movement,Time.deltaTime*7);}
@@ -413,7 +432,7 @@ namespace TomorinTrial
             if(Posture<PostureLimit || Vulnerable)return;
             Posture=0;Begin(FighterAction.Stagger,2.6f);Champion.CancelAttack();
             game.Effects.Burst(transform.position+Vector3.up,new Color(1,.8f,.25f),40);
-            if(game.Player.LockTarget==this){game.Hud.Notify("架势崩溃 · 重击可发动处决",2);game.CameraRig.CombatFrame(this,.65f,.75f);}
+            if(game.Player.LockTarget==this){if(!Champion.IsRemnant)game.Hud.Notify("架势崩溃 · 重击可发动处决",2);game.CameraRig.CombatFrame(this,.65f,.75f);}
         }
         public void ResetFighter()
         {

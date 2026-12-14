@@ -15,12 +15,21 @@ namespace TomorinTrial
         void TickSpecialMotion(float dt,float until)
         {
             var shape=Move.shape;
-            if(IsAerialStrike(shape))
+            if(IsRemnant && shape==ChampionShape.Leap && Age<.32f)
             {
-                float start=beat==0?0:Move.windup+(beat-1)*Move.interval;
-                float span=beat==0?Move.windup:Move.interval;
-                float t=Mathf.Clamp01((Age-start)/Mathf.Max(.01f,span));
-                Vector3 destination=Vector3.Lerp(origin,Planar(aim),Mathf.SmoothStep(0,1,t));
+                SafeTacticalStep(-firstHeading,3.2f,dt);
+                origin=Planar(transform.position);
+            }
+            else if(IsAerialStrike(shape))
+            {
+                float t=Mathf.Clamp01(BeatAge/Mathf.Max(.01f,BeatSpan));
+                Vector3 landing=Planar(aim);
+                if(IsRemnant)
+                {
+                    t=Mathf.InverseLerp(.32f,Move.windup,Age);
+                    landing-=Vector3.ClampMagnitude(landing-origin,1.2f);
+                }
+                Vector3 destination=Vector3.Lerp(origin,landing,Mathf.SmoothStep(0,1,t));
                 if(shape==ChampionShape.Dive)destination+=Vector3.Cross(Vector3.up,heading)*Mathf.Sin(t*Mathf.PI)*2.3f*orbitSide;
                 if(shape==ChampionShape.TwinPincer)destination+=Vector3.Cross(Vector3.up,heading)*Mathf.Sin(t*Mathf.PI)*3.0f*orbitSide;
                 destination.y=origin.y+Mathf.Sin(t*Mathf.PI)*(shape==ChampionShape.Dive?3.7f:shape==ChampionShape.TwinPincer?2.1f:2.8f);

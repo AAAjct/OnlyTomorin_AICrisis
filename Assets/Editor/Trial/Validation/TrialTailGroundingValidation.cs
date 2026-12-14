@@ -7,6 +7,7 @@ using UnityEngine.SceneManagement;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialTailGroundingValidation
     {
         public static string Status {get;private set;}="Not run";

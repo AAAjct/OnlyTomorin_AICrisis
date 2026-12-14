@@ -52,10 +52,13 @@ namespace TomorinTrial
             healingVeil.color=new Color(.12f,.9f,.40f,playing?Mathf.Clamp01((healUntil-now)/.85f)*.35f:0);
             if(playing && hp<observedHealth)
             {
+                bufferStart=Mathf.Max(healthBuffer.fillAmount,observedHealth/game.Player.MaxHealth);
                 damageUntil=now+.65f;
                 damageCaption.text="受伤  −"+Mathf.CeilToInt(observedHealth-hp);
             }
             if(hp>observedHealth || !playing){damageUntil=0;if(!playing)bearingUntil=0;}
+            float elapsed=now-(damageUntil-.65f);
+            healthBuffer.fillAmount=damageUntil>now ? Mathf.Lerp(bufferStart,health.fillAmount,(elapsed-.045f)/.2f) : health.fillAmount;
             observedHealth=hp;
             float flash=Mathf.Clamp01((damageUntil-now)/.65f);
             float danger=playing?Mathf.Clamp01((.3f-hp/game.Player.MaxHealth)/.3f):0;

@@ -8,6 +8,7 @@ using UnityEngine;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialCrescentValidation
     {
         const BindingFlags Private=BindingFlags.Instance|BindingFlags.NonPublic;
@@ -20,7 +21,7 @@ namespace TomorinTrial.Editor
         static void OnLog(string message,string stack,LogType type)
         {if(type==LogType.Error || type==LogType.Exception || type==LogType.Assert || message.Contains("MinMaxAABB"))errors++;}
 
-        [MenuItem("Tools/Tomorin/Verify black scarlet crescents")]
+        [MenuItem("Tools/Tomorin/Verify steel crescents")]
         public static void Run()
         {
             var game=UnityEngine.Object.FindAnyObjectByType<TrialGame>();
@@ -30,9 +31,11 @@ namespace TomorinTrial.Editor
             var effects=game.Effects;var make=typeof(TrialEffects).GetMethod("Art",Private);
             var update=typeof(TrialEffects).GetMethod("UpdateArt",Private);
             var created=new List<object>();GameObject wall=null;bool ticking=game.enabled;
+            // Keep the free-flight fixture above the courtyard roofs and perimeter colliders.
+            Vector3 origin=Vector3.up*80;
             object Create(TrialCombatCue cue,Vector3 forward)
             {
-                var art=make.Invoke(effects,new object[]{new TrialCombatEvent{cue=cue,position=new Vector3(0,12,0),forward=forward},1.36f,false});
+                var art=make.Invoke(effects,new object[]{new TrialCombatEvent{cue=cue,position=origin,forward=forward},1.36f,false});
                 created.Add(art);return art;
             }
             void At(object art,float age){Set(art,"age",age);update.Invoke(effects,new[]{art});}
@@ -48,7 +51,7 @@ namespace TomorinTrial.Editor
                     {
                         At(art,age);var mesh=Field<Mesh>(art,"mesh");var vertices=mesh.vertices;
                         Check(vertices.All(Finite) && Field<Mesh>(art,"wakeMesh").vertices.All(Finite),cue+" finite vertices at "+fps+" FPS / "+age.ToString("F3"));
-                        Vector3 centre=new Vector3(0,12,0)+forward*TrialSwordFlight.Speed(cue)*age;
+                        Vector3 centre=origin+forward*TrialSwordFlight.Speed(cue)*age;
                         var radii=Enumerable.Range(0,65).Select(i=>(vertices[i*2+1]-centre).magnitude).ToArray();
                         if(radii.Max()-radii.Min()>.0001f)throw new Exception("Leading edge is not circular");
                         var bounds=mesh.bounds;bounds.Expand(.001f);
@@ -59,15 +62,16 @@ namespace TomorinTrial.Editor
                     float length=history.Max(v=>Vector3.Dot(v,forward))-history.Min(v=>Vector3.Dot(v,forward));
                     Check(length>4,"Flight wake spans more than four metres: "+cue+" / "+fps+" FPS");
                     var colors=Field<Mesh>(art,"mesh").colors;
-                    Check(colors[64].r<.01f && colors[64].a>.9f,"Crescent has a visible near-black body");
-                    var material=Field<LineRenderer>(art,"core").sharedMaterial;
-                    Color emission=material.GetColor("_BaseColor");
-                    Check(emission.r>emission.g*20,"Leading edge emits scarlet");
+                    Check(Mathf.Abs(colors[64].r-colors[64].b)<.2f && colors[64].g>.5f,"Low saturation steel edge");
+                    var surface=Field<MeshRenderer>(art,"surface").sharedMaterial;
+                    var mist=Field<MeshRenderer>(art,"wakeSurface").sharedMaterial;
+                    Check(surface.shader.name=="Tomorin/Blade Wake" && !surface.IsKeywordEnabled("WAKE_MIST") &&
+                        mist.IsKeywordEnabled("WAKE_MIST"),"Separate steel and vapor passes");
                     At(art,1.12f);Check(Field<Transform>(art,"root").gameObject.activeSelf,"Wake survives the flight lifetime");
                     At(art,1.37f);Check(!Field<Transform>(art,"root").gameObject.activeSelf,"Wake expires within its bounded lifetime");
                 }
                 var blocked=Create(TrialCombatCue.MoonBlade,Vector3.forward);
-                wall=GameObject.CreatePrimitive(PrimitiveType.Cube);wall.transform.position=new Vector3(0,12,4);
+                wall=GameObject.CreatePrimitive(PrimitiveType.Cube);wall.transform.position=origin+Vector3.forward*4;
                 wall.transform.localScale=new Vector3(8,5,.2f);Physics.SyncTransforms();
                 At(blocked,.5f);float stopped=Field<float>(blocked,"waveStopAge");
                 Check(stopped>=0 && stopped*TrialSwordFlight.Speed(TrialCombatCue.MoonBlade)<4,"A long frame cannot move the crescent through a wall");

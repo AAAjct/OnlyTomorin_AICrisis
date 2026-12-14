@@ -5,9 +5,7 @@ namespace TomorinTrial
         static bool TrySignatureMove(ChampionKind k,int i,out ChampionMove move)
         {
             move=default;
-            if(k==ChampionKind.Taffy && i==4)move=M("跃迁·双哨交火","两座哨戒先锁后射，可斩毁",ChampionShape.Turret,ChampionDefense.Deflect,.9f,.6f,.9f,24,0,20,29);
-            else if(k==ChampionKind.Taffy && i==15)move=M("空袭·五点布雷","五枚地雷延迟触发，可用刀拆除",ChampionShape.Mine,ChampionDefense.Dodge,1.05f,.6f,1.2f,2.2f,0,180,42);
-            else if(k==ChampionKind.Penguin && i==4)move=M("天砧·冰脊破城","粗冰脊锁向后推进，横向离开",ChampionShape.Fissure,ChampionDefense.Sidestep,1.05f,.6f,.95f,9,0,15,61);
+            if(k==ChampionKind.Penguin && i==4)move=M("天砧·冰脊破城","粗冰脊锁向后推进，横向离开",ChampionShape.Fissure,ChampionDefense.Sidestep,1.05f,.6f,.95f,9,0,15,61);
             else if(k==ChampionKind.Penguin && i==7)move=M("纪元·三岔冻土","三条分叉冰脊，站入分叉间隙",ChampionShape.Fissure,ChampionDefense.Sidestep,1.15f,.7f,1.2f,16,0,46,52,2);
             else if(k==ChampionKind.Penguin && i==11)move=M("断界·四象冰棱","四条轴线先亮后起，进入对角象限",ChampionShape.CrossLine,ChampionDefense.Sidestep,1.1f,.6f,1,16,0,18,57);
             else if(k==ChampionKind.YaYa && i==2)move=M("蚀心·收丝绞","双结从外向内收丝，退出交点",ChampionShape.Snare,ChampionDefense.Dodge,.85f,.6f,.8f,4,0,180,45);

@@ -14,7 +14,7 @@ namespace TomorinTrial
         const float Seated = .79f;
 
         Transform scabbard;
-        float sheathProgress = 1, combatReadyRemaining, idlePhase, sheathFocus;
+        float sheathProgress = 1, emberSheath = 1, combatReadyRemaining, idlePhase, sheathFocus;
         bool swordGuidedByScabbard, drivingScabbardGrip;
         Vector3 guidedSwordPosition;
 
@@ -22,7 +22,7 @@ namespace TomorinTrial
 
         internal void ResetSwordPresentation()
         {
-            sheathProgress = 1;
+            sheathProgress = emberSheath = 1;
             combatReadyRemaining = phase = idlePhase = 0;
             hasRenderedPose = renderingTransition = false;
             hasBladeSample=false;
@@ -34,28 +34,75 @@ namespace TomorinTrial
         void TickScabbard(float dt)
         {
             var action = fighter.Action;
+            // AirStep shares the light attack state, but a jump should not draw either sword.
+            if(IsJump(action,fighter.Combo))
+            {
+                float settle=dt/DrawDuration;
+                sheathProgress=Mathf.MoveTowards(sheathProgress,sheathProgress>=(offhandWeapon?.55f:Aligned)?1:0,settle);
+                emberSheath=Mathf.MoveTowards(emberSheath,emberSheath>=.55f?1:0,settle);
+                return;
+            }
             bool needsBlade = fighter.Guarding || player.AirVolleyDescending ||
                 action == FighterAction.Light || action == FighterAction.Heavy || action == FighterAction.Charge ||
                 action == FighterAction.Dodge && fighter.Combo == 7;
             if(needsBlade)
             {
-                combatReadyRemaining = CombatReadyTime;
-                sheathProgress = Mathf.MoveTowards(sheathProgress,0,dt/DrawDuration);
+                combatReadyRemaining = offhandWeapon?1.15f:CombatReadyTime;
+                float draw=offhandWeapon && action!=FighterAction.Light?.18f:DrawDuration;
+                sheathProgress = Mathf.MoveTowards(sheathProgress,0,dt/draw);
+                if(offhandWeapon && (action!=FighterAction.Light || fighter.Combo!=0 || emberSheath<Seated))
+                    emberSheath=Mathf.MoveTowards(emberSheath,0,dt/draw);
             }
             else if(action == FighterAction.Free)
             {
                 combatReadyRemaining = Mathf.Max(0,combatReadyRemaining-dt);
                 if(combatReadyRemaining == 0 && player.CanAutoSheathe && weapon && weapon.gameObject.activeSelf)
+                {
                     sheathProgress = Mathf.MoveTowards(sheathProgress,1,dt/SheatheDuration);
+                    emberSheath = Mathf.MoveTowards(emberSheath,1,dt/SheatheDuration);
+                }
             }
-            else if(sheathProgress > 0 && sheathProgress < 1)
+            else if(sheathProgress > 0 && sheathProgress < 1 || emberSheath > 0 && emberSheath < 1)
             {
                 // An interrupted return brings the blade back into the hand.
-                if(action == FighterAction.Dead)
-                    sheathProgress = sheathProgress >= Seated ? 1 : 0;
-                else
-                    sheathProgress = Mathf.MoveTowards(sheathProgress,0,dt/DrawDuration);
+                float Interrupt(float s) => action==FighterAction.Dead || action==FighterAction.Dodge ? (s>=Seated?1:0)
+                    : s==1?1:Mathf.MoveTowards(s,0,dt/DrawDuration);
+                sheathProgress=Interrupt(sheathProgress);
+                emberSheath=Interrupt(emberSheath);
             }
+        }
+
+        bool IsJump(FighterAction action,int combo)=>player && action==FighterAction.Light &&
+            (combo==TrialPlayer.AirStep || combo==TrialPlayer.LowVault && takeoff==Takeoff.Roll);
+
+        void JumpPose(float p,out Vector3 hand,out Vector3 offhand,out Quaternion? ice,out Quaternion? ember,
+            out float lean,out float twist,out float bank)
+        {
+            bool roll=takeoff==Takeoff.Roll,run=takeoff==Takeoff.Run;
+            float drive=Ease(0,roll?.38f:run?.24f:.33f,p)*(1-Ease(.42f,.8f,p));
+            float tuck=Ease(.15f,.47f,p)*(1-Ease(.59f,.96f,p));
+            float extend=Ease(.68f,.98f,p);
+            float stride=takeoff==Takeoff.Idle?0:run?1:roll?.42f:.6f;
+            float armed=1-Ease(.1f,.55f,sheathProgress);
+            float leftArmed=offhandWeapon?1-Ease(.1f,.55f,emberSheath):0;
+            lean=10+stride*8-(12-5*armed)*tuck+(roll?18*(1-extend):0);
+            twist=stride*(13*drive-7*tuck)+(roll?17*tuck:0);
+            bank=roll?-13*tuck:stride*(3*tuck-5*drive);
+            float lead=-10-(14+32*stride)*drive-18*tuck+5*extend;
+            float trail=12+stride*34-16*tuck-(8+stride*32)*extend;
+            if(roll){lead-=22*tuck;trail-=54*drive;}
+            Leg(leftLeg,leftFoot,lead,transform.right);
+            Leg(rightLeg,rightFoot,trail,transform.right);
+            if(rightFoot)rightFoot.rotation=Quaternion.AngleAxis((12+14*stride)*drive,transform.right)*rightFoot.rotation;
+
+            // Shoulder-relative reaches keep the elbows soft even when the chest twists.
+            float reach=stride*drive;
+            hand=Vector3.Lerp(new Vector3(.14f+.14f*tuck,-.32f+.24f*tuck,.12f+.17f*reach+.07f*tuck),
+                new Vector3(.14f+.09f*tuck,-.26f+.10f*tuck,.26f+.08f*reach),armed);
+            offhand=Vector3.Lerp(new Vector3(-.14f-.18f*tuck,-.32f+.14f*tuck,.13f-.23f*reach+.08f*extend),
+                new Vector3(-.16f-.11f*tuck,-.29f+.07f*tuck,.21f-.14f*reach),leftArmed);
+            ice=Quaternion.Euler(108-21*drive-7*tuck,20+22*tuck,-7);
+            ember=Quaternion.Euler(113-17*drive-9*tuck,-26-34*reach,6);
         }
 
         void SwordLocomotion(float movement,float walkPhase,float run,ref Vector3 hand,ref Vector3 offhand,
@@ -92,13 +139,23 @@ namespace TomorinTrial
             var idleLeft = Vector3.Lerp(new Vector3(-.32f,.73f,.14f),new Vector3(-.37f,.55f,.07f),relaxed);
             hand = Vector3.Lerp(idleRight,Vector3.Lerp(carrySword,swingRight,relaxed),movingArms);
             offhand = Vector3.Lerp(idleLeft,swingLeft,movingArms);
-            swordAngles = new Vector3(-110-run*5+drive*2,0,-24-run*4);
+            if(offhandWeapon)
+            {
+                // A low, staggered carry. Keep both wrists outside the torso during the stride.
+                float swingZ=drive*Mathf.Lerp(.045f,.075f,run);
+                float rise=run*.035f+.012f*travel*lift*lift;
+                hand=Vector3.Lerp(new Vector3(.43f+run*.03f,.64f+rise+rightLift*.03f,.30f+swingZ),hand,relaxed);
+                offhand=Vector3.Lerp(new Vector3(-.45f-run*.03f,.58f+rise+leftLift*.035f,.23f-swingZ),offhand,relaxed);
+                swordAngles=new Vector3(112-run*14-drive*5,12+run*9,-7-drive*3);
+                twist=Mathf.Lerp(-6-step*travel*7,twist,relaxed);
+            }
+            else swordAngles = new Vector3(-110-run*5+drive*2,0,-24-run*4);
         }
 
         Vector3 PlayerIdle(float weight,ref Vector3 hand,ref Vector3 offhand,ref Vector3 swordAngles,
             ref float lean,ref float twist,ref float bank)
         {
-            float relaxed = scabbard ? Ease(Seated,1,sheathProgress) : 0;
+            float relaxed = scabbard || offhandWeapon ? Ease(Seated,1,sheathProgress) : 0;
             float breath = (1-Mathf.Cos(idlePhase))*.5f;
             float shift = Mathf.Sin(idlePhase);
             float cycle = idlePhase/(2*Mathf.PI);
@@ -210,14 +267,14 @@ namespace TomorinTrial
         public Transform[] PreviewLocomotionTargets() => new[]
         {
             transform, model, spine, head, leftLeg, leftFoot, rightLeg, rightFoot,
-            rightArm, rightElbow, RightHand, leftArm, leftElbow, leftHand, weapon, scabbard
+            rightArm, rightElbow, RightHand, leftArm, leftElbow, leftHand, weapon, offhandWeapon ? offhandWeapon : scabbard
         };
 #endif
 
         public void PreviewSwordLocomotion(float movement,float cycle,float stow)
         {
             idlePhase = cycle*2*Mathf.PI;
-            sheathProgress = stow;
+            sheathProgress = emberSheath = offhandWeapon?1:stow;
             Pose(FighterAction.Free,0,0,movement,false,cycle*2*Mathf.PI);
         }
     }

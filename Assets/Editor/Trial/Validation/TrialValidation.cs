@@ -80,14 +80,15 @@ namespace TomorinTrial.Editor
             game.Player.ReceiveHit(null,65,10,true);yield return .6f;
             hp=game.Player.Health;int flasks=game.Player.Flasks;Keys(Key.R);yield return .06f;Keys();yield return 1.4f;
             Check(game.Player.Health>hp && game.Player.Flasks==flasks-1,"Drinking spirit dew restores health and spends one charge");
-            game.Player.Teleport(game.World.ShrinePosition+Vector3.right);yield return .1f;Keys(Key.E);yield return .08f;Keys();yield return .20f;
-            Check(game.Player.Flasks==3 && game.Player.Health==game.Player.MaxHealth && game.Checkpoint.x< -3,"Incense rest restores resources and sets the checkpoint");
+            var spawn=game.Checkpoint;hp=game.Player.Health;flasks=game.Player.Flasks;
+            game.Player.Teleport(new Vector3(-2.85f,0,-20));yield return .1f;Keys(Key.E);yield return .08f;Keys();yield return .20f;
+            Check(game.Player.Flasks==flasks && game.Player.Health==hp && game.Checkpoint==spawn,"E at the former brazier has no effect");
             enemy.Teleport(game.Player.transform.position+game.Player.transform.forward*4);Keys(Key.Tab);yield return .08f;Keys();yield return .1f;
             Check(game.Player.Locked && game.Player.Target==enemy,"Target lock selects a living nearby enemy");
             game.Player.ReceiveHit(null,9999,0,true);yield return .15f;
             Check(game.Mode==TrialMode.Dead,"Lethal damage enters the death screen");
             game.Respawn();yield return .20f;
-            Check(game.Player.Alive && Vector3.Distance(game.Player.transform.position,game.Checkpoint)<.2f && game.Enemies[0].Alive,"Respawn returns to incense and resets enemies");
+            Check(game.Player.Alive && Vector3.Distance(game.Player.transform.position,game.Checkpoint)<.2f && game.Enemies[0].Alive,"Respawn returns to spawn and resets enemies");
             for(int i=0;i<3;i++)game.Enemies[i].ReceiveHit(game.Player,10000,100,true);
             Check(game.GateOpen && !game.World.Gate.activeSelf && game.DefeatedGuards==3,"Defeating three guards opens the boss seal");
             var boss=game.Enemies[3];boss.ReceiveHit(game.Player,boss.MaxHealth*.5f,10);

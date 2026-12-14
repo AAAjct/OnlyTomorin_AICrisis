@@ -33,7 +33,7 @@ namespace TomorinTrial
                 float radius=.72f+Mathf.Min(8,brain.KillStacks)*.025f;
                 for(int j=0;j<points.Length;j++)
                 {float a=clock*(i%2==0?1:-1)+i*2.1f+j/24f*1.25f;points[j]=new Vector3(Mathf.Sin(a)*radius,1.05f+Mathf.Cos(a*1.5f+i)*.23f,Mathf.Cos(a)*radius);}
-                line.SetPositions(points);Color color=owner.Guarding?new Color(1,.7f,.2f,.8f):new Color(.65f,.08f,1,.48f);line.startColor=color;line.endColor=new Color(color.r,color.g,color.b,0);
+                line.SetPositions(points);Color color=new Color(.65f,.08f,1,.48f);line.startColor=color;line.endColor=new Color(color.r,color.g,color.b,0);
             }
         }
         void OnDestroy(){if(material)Destroy(material);}

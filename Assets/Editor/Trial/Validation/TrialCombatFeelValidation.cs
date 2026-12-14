@@ -10,7 +10,7 @@ namespace TomorinTrial.Editor
 {
     public static partial class TrialNetworkValidation
     {
-        [MenuItem("Tools/Tomorin/Verify courtyard selection and combat feel (Play Mode)")]
+        [MenuItem("Tools/Tomorin/Verify world entry and combat feel (Play Mode)")]
         public static void RunCombatFeel()
         {
             if(!EditorApplication.isPlaying || routine!=null || !UnityEngine.Object.FindAnyObjectByType<InkMainMenu>() || TrialNetworkManager.SessionActive)
@@ -30,18 +30,8 @@ namespace TomorinTrial.Editor
             try
             {
                 var menu=UnityEngine.Object.FindAnyObjectByType<InkMainMenu>();
-                Check(menu.GetComponentsInChildren<UnityEngine.UI.Text>(true).Any(t=>t.text=="单人游玩"),"Main menu labels solo play correctly");
-                ClickMenu("solo");yield return .05f;
-                var courtyard=(UnityEngine.UI.Button)typeof(InkMainMenu).GetField("courtyardRow",Private).GetValue(menu);
-                Check(courtyard.gameObject.activeInHierarchy && courtyard.transform.GetSiblingIndex()==0 && courtyard.GetComponentInChildren<UnityEngine.UI.Text>().text.Contains("大肥鱼"),"Solo level list starts with Courtyard and explicitly names its boss");
-                typeof(InkMainMenu).GetMethod("CloseLevelList",Private).Invoke(menu,null);
-                ClickMenu("multiplayer");yield return .05f;
-                var networkLevels=(RectTransform)typeof(InkMainMenu).GetField("networkLevels",Private).GetValue(menu);
-                var networkRows=networkLevels.GetComponentInChildren<UnityEngine.UI.ScrollRect>().content;
-                Check(networkRows.gameObject.activeInHierarchy && networkRows.GetChild(0).name==TrialChampionCatalog.LevelName(TrialLevel.Arena) && networkRows.GetChild(1).name==courtyard.name,
-                    "The network page embeds a scrollable list with Arena first and Courtyard second");
-                ClickMenu("back");
-                ClickMenu("solo");courtyard.onClick.Invoke();
+                Check(menu.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t=>t.text=="新游戏"),"Main menu offers a new game");
+                ClickMenu("solo");
                 deadline=EditorApplication.timeSinceStartup+40;while(Waiting(UnityEngine.Object.FindAnyObjectByType<TrialGame>()?.Ready==true))yield return .03f;
                 var game=UnityEngine.Object.FindAnyObjectByType<TrialGame>();var player=game.Player;
                 Check(player.MaxStamina==TrialPlayer.BaseStamina && player.Stamina==TrialPlayer.BaseStamina,"Initial stamina uses the increased 420-point base");

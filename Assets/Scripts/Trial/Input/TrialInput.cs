@@ -18,7 +18,6 @@ namespace TomorinTrial
         public bool GuardPressed { get; private set; }
         public bool Sprint { get; private set; }
         public bool Heal { get; private set; }
-        public bool Interact { get; private set; }
         public bool Lock { get; private set; }
         public bool Pause { get; private set; }
         public bool Confirm { get; private set; }
@@ -27,7 +26,7 @@ namespace TomorinTrial
         public bool UsingGamepad=>ActiveGamepad!=null;
         internal Gamepad ActiveGamepad {get;private set;}
         int suppressUntilFrame=-1;
-        public void SuppressCombat(){suppressUntilFrame=Time.frameCount+2;Upgrade=Attack=AttackHeld=Heavy=HeavyHeld=Dodge=Jump=Guard=GuardPressed=Heal=Interact=Lock=false;touchGuardPressed=false;Spells=touchSpells=0;}
+        public void SuppressCombat(){suppressUntilFrame=Time.frameCount+2;Upgrade=Attack=AttackHeld=Heavy=HeavyHeld=Dodge=Jump=Guard=GuardPressed=Heal=Lock=false;touchGuardPressed=false;Spells=touchSpells=0;}
         bool sprintToggled;
         bool toggleSprint;
         int bindingVersion=-1;
@@ -37,14 +36,14 @@ namespace TomorinTrial
         byte touchPressed;
         byte touchSpells;
         public byte Spells { get; private set; }
-        readonly InputAction[] spellActions=new InputAction[TrialPlayer.SpellCount];
+        InputAction[] spellActions=new InputAction[TrialPlayer.SpellCount];
         public void PressTouch(byte action){touchPressed|=action;}
         internal void PressTouchGuard(){TouchGuard=true;touchGuardPressed=true;}
         public void PressSpell(int slot){if(slot>=0 && slot<spellActions.Length)touchSpells|=(byte)(1<<slot);}
         public void ClearTouch(){TouchMove=TouchLook=Vector2.zero;TouchGuard=TouchSprint=TouchHeavy=TouchLight=touchGuardPressed=false;touchPressed=touchSpells=0;}
         public void ResetSprint(){sprintToggled=false;Sprint=false;ClearTouch();}
         void OnApplicationFocus(bool focused){if(!focused)ResetSprint();}
-        InputAction move,look,attack,interact,sprint,heavy,dodge,jump,guard,heal,target,pause,confirm,upgrade;
+        InputAction move,look,attack,sprint,heavy,dodge,jump,guard,heal,target,pause,confirm,upgrade;
         InputActionAsset actions;
         InputActionMap combat;
         public bool NetworkDirected { get; private set; }
@@ -54,7 +53,7 @@ namespace TomorinTrial
         {
             move=Move, yaw=yaw, spells=Spells,
             held=(byte)((Guard?1:0)|(Sprint?2:0)|(HeavyHeld?4:0)|(AttackHeld?8:0)),
-            pressed=(byte)((Attack?1:0)|(Heavy?2:0)|(Dodge?4:0)|(Heal?8:0)|(Lock?16:0)|(Interact?32:0)|(Jump?64:0)|(GuardPressed?TrialControls.GuardPress:0))
+            pressed=(byte)((Attack?1:0)|(Heavy?2:0)|(Dodge?4:0)|(Heal?8:0)|(Lock?16:0)|(Jump?64:0)|(GuardPressed?TrialControls.GuardPress:0))
         };
         public void ApplyNetwork(TrialControls value)
         {
@@ -63,7 +62,7 @@ namespace TomorinTrial
             Attack=(value.pressed&1)!=0;Heavy=(value.pressed&2)!=0;Dodge=(value.pressed&4)!=0;
             Jump=(value.pressed&64)!=0;
             GuardPressed=(value.pressed&TrialControls.GuardPress)!=0;
-            Heal=(value.pressed&8)!=0;Lock=(value.pressed&16)!=0;Interact=(value.pressed&32)!=0;
+            Heal=(value.pressed&8)!=0;Lock=(value.pressed&16)!=0;
         }
 
         public void Initialize(InputActionAsset source)
@@ -71,8 +70,8 @@ namespace TomorinTrial
             toggleSprint=TrialPreferences.ToggleSprint;
             actions=Instantiate(source);
             move=actions.FindAction("Player/Move",true);look=actions.FindAction("Player/Look",true);
-            attack=actions.FindAction("Player/Attack",true);interact=actions.FindAction("Player/Interact",true);sprint=actions.FindAction("Player/Sprint",true);
-            attack.AddBinding("<Keyboard>/j");interact.AddBinding("<Gamepad>/buttonSouth");sprint.AddBinding("<Gamepad>/leftStickPress");
+            attack=actions.FindAction("Player/Attack",true);sprint=actions.FindAction("Player/Sprint",true);
+            attack.AddBinding("<Keyboard>/j");sprint.AddBinding("<Gamepad>/leftStickPress");
             combat=new InputActionMap("SwordCombat");
             heavy=Button("Heavy","<Keyboard>/q","<Gamepad>/rightShoulder");
             dodge=Button("Dodge","<Keyboard>/space","<Gamepad>/buttonEast");
@@ -110,10 +109,11 @@ namespace TomorinTrial
             if(bindingVersion!=TrialBindings.Version)RefreshBindings();
             if(TrialSettingsPanel.InputBlocked || Time.frameCount<=suppressUntilFrame)
             {
-                Move=Look=Vector2.zero;Upgrade=Attack=AttackHeld=Heavy=HeavyHeld=Dodge=Jump=Guard=GuardPressed=Heal=Interact=Lock=Pause=Confirm=Restart=false;ResetSprint();return;
+                Move=Look=Vector2.zero;Upgrade=Attack=AttackHeld=Heavy=HeavyHeld=Dodge=Jump=Guard=GuardPressed=Heal=Lock=Pause=Confirm=Restart=false;ResetSprint();return;
             }
             Move=Vector2.ClampMagnitude(move.ReadValue<Vector2>()+TouchMove,1);
             Look=look.ReadValue<Vector2>()*(look.activeControl?.device is Gamepad?125*Time.unscaledDeltaTime:.105f);
+            if(look.activeControl?.device is Mouse)Look*=TrialPreferences.MouseSensitivity;
             // Touch look is routed exclusively by the right-side UI pad. Pointer
             // bindings can also read the same finger as a mouse/touch delta.
             if(look.activeControl?.device is Touchscreen || Application.isMobilePlatform && look.activeControl?.device is Mouse)Look=Vector2.zero;
@@ -126,10 +126,10 @@ namespace TomorinTrial
             if(attack.activeControl?.device is Touchscreen || Application.isMobilePlatform && attack.activeControl?.device is Mouse){Attack=false;AttackHeld=TouchLight;}
             if(toggleSprint!=TrialPreferences.ToggleSprint){toggleSprint=TrialPreferences.ToggleSprint;ResetSprint();}
             if(toggleSprint && sprint.WasPressedThisFrame())sprintToggled=!sprintToggled;
-            Sprint=TouchSprint || (toggleSprint?sprintToggled:sprint.IsPressed());Heal=heal.WasPressedThisFrame();Interact=interact.WasPressedThisFrame();Lock=target.WasPressedThisFrame();Pause=pause.WasPressedThisFrame();Confirm=confirm.WasPressedThisFrame();Restart=Confirm;
+            Sprint=TouchSprint || (toggleSprint?sprintToggled:sprint.IsPressed());Heal=heal.WasPressedThisFrame();Lock=target.WasPressedThisFrame();Pause=pause.WasPressedThisFrame();Confirm=confirm.WasPressedThisFrame();Restart=Confirm;
             Look+=TouchLook;TouchLook=Vector2.zero;
             Attack|=(touchPressed&1)!=0;Heavy|=(touchPressed&2)!=0;Dodge|=(touchPressed&4)!=0;
-            Heal|=(touchPressed&8)!=0;Lock|=(touchPressed&16)!=0;Interact|=(touchPressed&32)!=0;
+            Heal|=(touchPressed&8)!=0;Lock|=(touchPressed&16)!=0;
             Jump|=(touchPressed&64)!=0;
             Pause|=(touchPressed&128)!=0;Guard|=TouchGuard;touchPressed=0;
             Spells=touchSpells;touchSpells=0;

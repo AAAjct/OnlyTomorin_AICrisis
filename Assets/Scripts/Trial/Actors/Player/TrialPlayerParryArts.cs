@@ -23,20 +23,18 @@ namespace TomorinTrial
             public readonly HashSet<TrialFighter> hits=new HashSet<TrialFighter>();
         }
 
-        void EmpowerParry()
+        void EmpowerParry(bool notify=true)
         {
-            parryReadyUntil=Time.time+5;parryDodgeUntil=0;dragonPower=0;
-            if(this==game.Player)game.Hud.Notify("完美格挡 · 轻：三连刺 / 重：蓄力雷吼炮·雷龙 / 闪：远闪追击",2.2f);
+            if(LightOnly)return;
+            parryReadyUntil=Time.time+1.6f;parryDodgeUntil=0;dragonPower=0;
+            if(notify && this==game.Player)game.Hud.Notify("完美格挡 · 轻击影返 / 重击踏空 / 长按重击蓄雷",2.2f);
         }
         int EmpoweredBranch(bool heavy,int requested)
         {
-            if(ParryDodgeFollowup){parryDodgeUntil=0;blinkReadyUntil=0;return heavy?SpiralSword:BehindThrust;}
-            if(!ParryEmpowered)
-            {
-                if(heavy && Time.time<blinkReadyUntil){blinkReadyUntil=0;return DodgeDragon;}
-                return requested;
-            }
-            parryReadyUntil=0;blinkReadyUntil=0;return heavy?ThunderDragon:ParryTriple;
+            if(ParryDodgeFollowup)return heavy?ParryTriple:BehindThrust;
+            if(ParryEmpowered)return heavy?ParryAscend:ParryMirror;
+            if(Time.time<blinkReadyUntil)return heavy?24:BlinkHorizontalSlash;
+            return requested;
         }
         bool BeginDragonCharge(TrialInput input)
         {
@@ -61,9 +59,7 @@ namespace TomorinTrial
                     Vector3 offset=Vector3.ProjectOnPlane(behind-transform.position,Vector3.up);
                     // Blink through actors, but sweep the full body against world geometry first.
                     game.Effects.Afterimage(this);float distance=Mathf.Min(16,offset.magnitude);
-                    Vector3 direction=offset.normalized;
-                    if(distance>.001f && Physics.CapsuleCast(transform.position+Vector3.up*(motor.radius+.05f),transform.position+Vector3.up*(motor.height-motor.radius),motor.radius,direction,out var wall,distance,1,QueryTriggerInteraction.Ignore))distance=Mathf.Max(0,wall.distance-.05f);
-                    Teleport(transform.position+direction*distance);
+                    Teleport(ClipWorldBlink(transform.position+offset.normalized*distance));
                     Turn(target.transform.position-transform.position,36000,.02f);
                 }
                 EmitSwordCue(TrialCombatCue.EmpoweredStep,swordStart+Vector3.up,transform.forward,transform.position+Vector3.up,1);
@@ -95,7 +91,6 @@ namespace TomorinTrial
                 {
                     swordEmissions++;
                     Vector3 from=transform.position+Vector3.up,to=from+transform.forward*4.6f;
-                    EmitSwordCue(TrialCombatCue.ThrustTrace,from,transform.forward,to,1.25f);
                     SwordSegment(from,to,.48f,32,24,new HashSet<TrialFighter>());
                     motor.Move(transform.forward*.5f);
                 }
@@ -118,7 +113,12 @@ namespace TomorinTrial
             if(cue==TrialCombatCue.SpiralSword)parryFlights.RemoveAll(f=>f.cue==TrialCombatCue.SpiralSword);
             if(parryFlights.Count>=8)return;
             Vector3 start=transform.position+Vector3.up;
-            if(cue==TrialCombatCue.SpiralSword && Weapon)start=Weapon.position+Weapon.up*.35f;
+            if(cue==TrialCombatCue.SpiralSword && Weapon)
+            {
+                start=Weapon.position+Weapon.up*.35f;
+                // Leave clearance for the orbit and its swept collision radius at the low point.
+                start.y=Mathf.Max(start.y,transform.position.y+1.05f);
+            }
             var target=Locked?LockTarget:game.NearestOpponent(this,22);
             Vector3 direction=cue==TrialCombatCue.SpiralSword?transform.forward:target?Vector3.ProjectOnPlane(target.transform.position-transform.position,Vector3.up).normalized:transform.forward;
             if(direction.sqrMagnitude<.01f)direction=transform.forward;
@@ -215,9 +215,7 @@ namespace TomorinTrial
             Vector3 destination=blade-Vector3.up;
             if(Physics.Raycast(destination+Vector3.up*2,Vector3.down,out var floor,6,1,QueryTriggerInteraction.Ignore))destination.y=floor.point.y;
             else destination.y=before.y;
-            Vector3 offset=destination-before;float distance=offset.magnitude;
-            if(distance>.001f && Physics.CapsuleCast(before+Vector3.up*(motor.radius+.05f),before+Vector3.up*(motor.height-motor.radius),motor.radius,offset.normalized,out var wall,distance,1,QueryTriggerInteraction.Ignore))
-                destination=before+offset.normalized*Mathf.Max(0,wall.distance-.05f);
+            destination=ClipWorldBlink(destination);
             game.Effects.Afterimage(this);
             Teleport(destination);airborneCombo=Combo==SwordRecallRise;replicaSwordUntil=0;
             if(airborneCombo){launchFloor=martialFloor=destination.y;launchHeight=2.2f;swordStart=destination;}
@@ -227,7 +225,6 @@ namespace TomorinTrial
             swordHeading=transform.forward;
             if(Weapon)Weapon.gameObject.SetActive(true);
             EmitSwordCue(TrialCombatCue.SwordRecall,before+Vector3.up,swordHeading,transform.position+Vector3.up,1);
-            EmitSwordCue(TrialCombatCue.ThrustTrace,blade,swordHeading,transform.position+Vector3.up,.65f);
         }
         void ResetParryArts(){swordReturnStart=swordReturnOrigin=Vector3.zero;swordThrowGuardAge=100;replicaSwordUntil=0;parryReadyUntil=parryDodgeUntil=dragonPower=0;dodgeDragonLanded=false;parryFlights.Clear();if(game && game.Effects)game.Effects.ClearSwordArts(this);}
     }

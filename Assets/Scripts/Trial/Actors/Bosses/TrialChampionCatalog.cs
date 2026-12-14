@@ -3,7 +3,7 @@ using UnityEngine;
 namespace TomorinTrial
 {
     public enum ChampionKind : byte { FeiBi, NuoNuo, Anon, Taffy, Penguin, YaYa, Remnant }
-    public enum ChampionShape : byte { Cut, Thrust, Leap, Ring, Bullets, Snipe, Annulus, Lash, Mark, Cross, Flight, Grab, Stomp, Counter, DashCut, Dive, Spiral, CrossLine, TwinPincer, BladeWave, Boomerang, Ricochet, Rocket, Mine, SweepRay, SlideVolley, Turret, Pellets, Fissure, Pillars, Vacuum, Avalanche, Tether, SilkLine, Snare, OrbitWhip }
+    public enum ChampionShape : byte { Cut, Thrust, Leap, Ring, Bullets, Snipe, Annulus, Lash, Mark, Cross, Flight, Grab, Stomp, Counter, DashCut, Dive, Spiral, CrossLine, TwinPincer, BladeWave, Boomerang, Ricochet, Rocket, Mine, SweepRay, SlideVolley, Turret, Pellets, Fissure, Pillars, Vacuum, Avalanche, Tether, SilkLine, Snare, OrbitWhip, HarborCurrent }
     public enum ChampionDefense : byte { Deflect, Dodge, Approach, Retreat, Sidestep }
 
     // Timings are in seconds, including a separate, readable windup for EVERY beat.
@@ -15,19 +15,44 @@ namespace TomorinTrial
         public readonly float windup, interval, recovery, range, inner, angle, damage;
         public readonly int beats;
         public bool Unblockable => defense!=ChampionDefense.Deflect;
-        public float Duration => windup+interval*(beats-1)+.20f+recovery;
+        public float ImpactAt(int beat)
+        {
+            float time=windup+beat*interval;
+            if(beat<=0 || beat>=beats-1 || beat%2==0 || Unblockable)return time;
+            bool syncopated=shape==ChampionShape.Cut || shape==ChampionShape.Cross || shape==ChampionShape.Thrust ||
+                shape==ChampionShape.Lash || shape==ChampionShape.DashCut || shape==ChampionShape.Bullets;
+            // Pull the middle hit forward; the finisher keeps its full anticipation and recovery.
+            return syncopated?time-Mathf.Min(.14f,interval*.24f):time;
+        }
+        public float Duration => ImpactAt(beats-1)+.20f+recovery;
         public ChampionMove(string n,string c,ChampionShape s,ChampionDefense d,float w,float gap,float recover,float r,float min,float arc,float hit,int count)
         {name=n;counter=c;shape=s;defense=d;windup=w;interval=gap;recovery=recover;range=r;inner=min;angle=arc;damage=hit;beats=count;}
     }
 
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static partial class TrialChampionCatalog
     {
         public const int SkillCount=16;
         public static bool IsChampion(TrialLevel level)=>level>=TrialLevel.Twins && level<=TrialLevel.Remnant;
-        public static string Scene(TrialLevel l)=>l==TrialLevel.Endless?"Assets/Scenes/EndlessMist.unity":l==TrialLevel.BossRush?"Assets/Scenes/BossGauntlet.unity":"Assets/Scenes/"+(l==TrialLevel.Remnant?"PenguinRemnantSanctum":l==TrialLevel.Twins?"TwinLotusCourt":l==TrialLevel.Anon?"CrimsonSwordTerrace":l==TrialLevel.Taffy?"NeonBallisticsHarbor":l==TrialLevel.Penguin?"GlacialForge":l==TrialLevel.YaYa?"MoonSilkObservatory":"AshenCourt")+".unity";
-        public static string LevelName(TrialLevel l)=>l==TrialLevel.Endless?"无尽雾潮 · 肉鸽生存":l==TrialLevel.BossRush?"百战之庭 · Boss 连战":l==TrialLevel.Remnant?"断羽终庭 · 凑企鹅残躯":l==TrialLevel.Twins?"双生莲庭 · 菲比与糯糯":l==TrialLevel.Anon?"绯刃天台 · 爱音":l==TrialLevel.Taffy?"霓虹枪港 · 塔菲":l==TrialLevel.Penguin?"冰海熔炉 · 香企鹅":l==TrialLevel.YaYa?"月丝星台 · 娅娅":l==TrialLevel.Arena?"竞技场":"庭院 (Boss · 大肥鱼)";
-        public static string Name(ChampionKind k)=>k==ChampionKind.Remnant?"凑企鹅残躯 · 断羽无赦":k==ChampionKind.FeiBi?"菲比 · 逐日拳":k==ChampionKind.NuoNuo?"糯糯 · 逐月掌":k==ChampionKind.Anon?"爱音 · 绯刃剑圣":k==ChampionKind.Taffy?"塔菲 · 枪火指挥":k==ChampionKind.Penguin?"香企鹅 · 冰炉重锤":"娅娅 · 月丝执鞭者";
-        public static string Lesson(TrialLevel l)=>l==TrialLevel.Remnant?"极限挑战 · 读指令反制 · 无濒死保护 · 联机每次击杀永久强化至本轮结束":l==TrialLevel.Twins?"拉开双人站位 · 金色连击可弹反 · 一人进攻时另一人会留出间隔":l==TrialLevel.Anon?"读落脚拼冲锋 · 三次精准防御可打出失衡 · 贴地扫腿请侧闪":l==TrialLevel.Taffy?"子弹可格挡 · 红色狙击侧闪 · 换弹时贴身压制":l==TrialLevel.Penguin?"绕背惩罚重砸 · 横移躲裂地 · 翻滚穿过扩散冰环":"外圈鞭扫向内闪 · 内圈震击向外退 · 直线鞭刺横移";
+        public static string Scene(TrialLevel level) =>
+            level is TrialLevel.BigFish or TrialLevel.Arena ? "Assets/Scenes/TomorinWorld.unity" : "Assets/Scenes/" + LevelName(level) + ".unity";
+
+        public static string LevelName(TrialLevel level) => level switch
+        {
+            TrialLevel.BigFish => "肥鱼庭",
+            TrialLevel.Arena => "竞技场",
+            TrialLevel.Twins => "菲糯院",
+            TrialLevel.Anon => "百剑场",
+            TrialLevel.Taffy => "糖笑港",
+            TrialLevel.Penguin => "冰海熔炉",
+            TrialLevel.YaYa => "星月台",
+            TrialLevel.Remnant => "残躯之战",
+            TrialLevel.Endless => "无尽之森",
+            TrialLevel.BossRush => "连战湾",
+            _ => "肥鱼庭"
+        };
+        public static string Name(ChampionKind k)=>k==ChampionKind.Remnant?"凑企鹅残躯 · 断羽无赦":k==ChampionKind.FeiBi?"菲比 · 逐日拳":k==ChampionKind.NuoNuo?"糯糯 · 逐月掌":k==ChampionKind.Anon?"爱音 · 绯刃剑圣":k==ChampionKind.Taffy?"塔菲 · 潮流技师":k==ChampionKind.Penguin?"香企鹅 · 冰炉重锤":"娅娅 · 月丝执鞭者";
+        public static string Lesson(TrialLevel l)=>l==TrialLevel.Remnant?"极限挑战 · 读指令反制 · 无濒死保护 · 联机每次击杀永久强化至本轮结束":l==TrialLevel.Twins?"拉开双人站位 · 金色连击可弹反 · 一人进攻时另一人会留出间隔":l==TrialLevel.Anon?"读落脚拼冲锋 · 三次精准防御可打出失衡 · 贴地扫腿请侧闪":l==TrialLevel.Taffy?"金色脉冲可弹反 · 地面亮起时换道 · 过热时贴身":l==TrialLevel.Penguin?"绕背惩罚重砸 · 横移躲裂地 · 翻滚穿过扩散冰环":"外圈鞭扫向内闪 · 内圈震击向外退 · 直线鞭刺横移";
         public static float Health(ChampionKind k)=>k==ChampionKind.Remnant?7200:k==ChampionKind.FeiBi||k==ChampionKind.NuoNuo?1800:k==ChampionKind.Anon?3200:k==ChampionKind.Taffy?3000:k==ChampionKind.Penguin?3600:3300;
         public static Color Color(ChampionKind k)=>k==ChampionKind.Remnant?new Color(.78f,.16f,1):k==ChampionKind.FeiBi?new Color(1,.64f,.19f):k==ChampionKind.NuoNuo?new Color(.25f,.9f,1):k==ChampionKind.Anon?new Color(1,.32f,.52f):k==ChampionKind.Taffy?new Color(.3f,1,.72f):k==ChampionKind.Penguin?new Color(.4f,.7f,1):new Color(.78f,.44f,1);
         static ChampionMove M(string n,string c,ChampionShape s,ChampionDefense d,float w,float gap,float rec,float r,float min,float arc,float hit,int beats=1)=>new ChampionMove(n,c,s,d,w,gap,rec,r,min,arc,hit,beats);
@@ -60,14 +85,14 @@ namespace TomorinTrial
                 M("镜返·十字斩","两次弹反 / 绕出前方扇区",ChampionShape.Cross,ChampionDefense.Deflect,.88f,.6f,1.2f,4.8f,0,100,43,2),
                 M("终式·八相绯雨","八拍拼刀；也可退到刀圈外",ChampionShape.Cut,ChampionDefense.Deflect,.9f,.48f,1.8f,4.6f,0,125,36,8)},
             new[]{
-                M("点射·三连音","按弹道节奏格挡或横移",ChampionShape.Bullets,ChampionDefense.Deflect,.85f,.62f,1.05f,26,0,8,30,3),
-                M("危·红线狙杀","红线停止追踪后横向闪避",ChampionShape.Snipe,ChampionDefense.Sidestep,1.5f,.7f,1.4f,35,0,5,58),
-                M("扇面压制","弹幕有空隙，可格挡单发",ChampionShape.Bullets,ChampionDefense.Deflect,1.0f,.66f,1.15f,26,0,52,27,3),
-                M("枪托破围","近身两次格挡 / 后退",ChampionShape.Cut,ChampionDefense.Deflect,.7f,.6f,.85f,3.2f,0,100,36,2),
-                M("跃迁扫射","追踪停止后移动；落地会换弹",ChampionShape.Flight,ChampionDefense.Deflect,1.15f,.7f,1.65f,28,0,38,30,4),
-                M("交叉火网","观察交错弹道，利用掩体",ChampionShape.Bullets,ChampionDefense.Deflect,.95f,.7f,1.2f,30,0,76,28,4),
-                M("危·定点榴弹","离开标记圆圈；爆炸不穿掩体",ChampionShape.Mark,ChampionDefense.Dodge,1.35f,.85f,1.5f,3.2f,0,180,50,3),
-                M("终式·弹雨协奏","格挡 / 找扇形空隙；结束长换弹",ChampionShape.Bullets,ChampionDefense.Deflect,1.1f,.58f,2.3f,30,0,96,27,7)},
+                M("三拍脉冲","按节奏弹反或向两侧移动",ChampionShape.Bullets,ChampionDefense.Deflect,.65f,.52f,1.05f,26,0,8,30,3),
+                M("危·聚束脉冲","直线锁定后侧闪，或借掩体挡下",ChampionShape.Snipe,ChampionDefense.Sidestep,1.15f,.7f,1.35f,35,0,5,51),
+                M("潮汐震环","看见光环后跳过，或闪避穿过",ChampionShape.Ring,ChampionDefense.Dodge,.95f,.85f,1.3f,12,0,180,36),
+                M("护腕双击","连续弹反，或退到打击范围外",ChampionShape.Cut,ChampionDefense.Deflect,.62f,.57f,1.05f,3.4f,0,104,35,2),
+                M("危·港道通电","先两侧、后中央，换到未亮的通道",ChampionShape.HarborCurrent,ChampionDefense.Dodge,1.55f,1.25f,2.0f,24,0,180,40,2),
+                M("扇面回波","穿过扇面空隙，也可逐发格挡",ChampionShape.Bullets,ChampionDefense.Deflect,.8f,.72f,1.1f,28,0,64,25,3),
+                M("危·定点放电","离开脚下圆圈，落空后贴身",ChampionShape.Mark,ChampionDefense.Dodge,1.05f,.9f,1.6f,3.2f,0,180,44,2),
+                M("终式·四拍过载","两侧与中央交替通电四次，随后过热",ChampionShape.HarborCurrent,ChampionDefense.Dodge,1.45f,1.05f,2.55f,24,0,180,48,4)},
             new[]{
                 M("锻炉·双重锤","弹反锤头，或绕到背后",ChampionShape.Cut,ChampionDefense.Deflect,1.1f,.9f,1.3f,5.2f,0,105,48,2),
                 M("危·裂冰直落","横移离开地面长条裂痕",ChampionShape.Thrust,ChampionDefense.Sidestep,1.42f,.8f,1.5f,15,0,16,60),
@@ -116,14 +141,14 @@ namespace TomorinTrial
                 M("破势·剑柄锁喉","红色近身抓取，后撤或侧闪",ChampionShape.Grab,ChampionDefense.Dodge,.8f,.5f,1.1f,2.9f,0,48,50),
                 M("归鞘·回旋飞刃","飞剑有去回两条可见轨迹；格挡或闪避",ChampionShape.Boomerang,ChampionDefense.Deflect,1.0f,.7f,1.5f,18,0,18,47)},
             new[]{
-                M("跳弹·折射猎杀","子弹遇墙反弹一次，格挡可终止弹道",ChampionShape.Ricochet,ChampionDefense.Deflect,.9f,.62f,1.15f,30,0,65,29,4),
-                M("危·破甲火箭","侧闪火箭；重斩可击碎飞行弹体",ChampionShape.Rocket,ChampionDefense.Sidestep,1.2f,.85f,1.4f,30,0,8,58,2),
-                M("雷区·拒止布设","地雷触发后再延时爆炸；可用剑清除",ChampionShape.Mine,ChampionDefense.Dodge,1.1f,.72f,1.4f,2.7f,0,180,48,4),
-                M("危·横扫火线","预告后定速横扫，穿越火线或绕近身",ChampionShape.SweepRay,ChampionDefense.Dodge,1.25f,.8f,1.45f,28,3.5f,110,52),
-                M("滑铲·贴地速射","横向滑移同时射击；面向枪口格挡",ChampionShape.SlideVolley,ChampionDefense.Deflect,.75f,.52f,1.2f,27,0,32,29,5),
-                M("哨戒·三角交火","炮台先锁定再射击，靠近可砍掉炮台",ChampionShape.Turret,ChampionDefense.Deflect,1.1f,.85f,1.6f,24,0,35,28,3),
-                M("霰火·破围轰击","扇形霰弹近强远弱；格挡或侧闪",ChampionShape.Pellets,ChampionDefense.Deflect,.8f,.7f,1.4f,20,0,100,33,2),
-                M("空袭·迁跃投雷","飞跃换位，按三个落雷圆圈移动",ChampionShape.Dive,ChampionDefense.Dodge,1.3f,.95f,1.8f,3.2f,0,180,48,3)},
+                M("折光脉冲","回波碰壁反弹一次，可用格挡化解",ChampionShape.Ricochet,ChampionDefense.Deflect,.85f,.64f,1.2f,28,0,60,26,3),
+                M("危·离手重核","侧闪缓慢飞来的能量核，或用重斩击碎",ChampionShape.Rocket,ChampionDefense.Sidestep,1.15f,.85f,1.4f,28,0,8,48,2),
+                M("迟发线圈","踏入后短暂延时再放电，剑击可拆",ChampionShape.Mine,ChampionDefense.Dodge,1.0f,.78f,1.25f,2.4f,0,180,40,2),
+                M("危·横扫电弧","闪过扫来的电弧，或进入内圈",ChampionShape.SweepRay,ChampionDefense.Dodge,1.12f,.8f,1.4f,24,3.5f,110,44),
+                M("滑步散流","塔菲横移时，朝脉冲来源弹反",ChampionShape.SlideVolley,ChampionDefense.Deflect,.75f,.58f,1.15f,26,0,32,27,3),
+                M("悬浮导体","导体先锁定再放电，靠近可砍掉",ChampionShape.Turret,ChampionDefense.Deflect,1.05f,.85f,1.5f,22,0,35,25,2),
+                M("扇形碎光","应对近距扇面，格挡或侧闪",ChampionShape.Pellets,ChampionDefense.Deflect,.78f,.75f,1.3f,18,0,92,27,2),
+                M("五点线圈","横列线圈可拆除，或绕过两端",ChampionShape.Mine,ChampionDefense.Dodge,1.15f,.8f,1.65f,2.2f,0,180,39)},
             new[]{
                 M("回炉·回旋飞锤","锤体飞出再返回，观察轨迹格挡或侧闪",ChampionShape.Boomerang,ChampionDefense.Deflect,1.35f,.8f,1.7f,19,0,18,54),
                 M("裂地·冰脊追震","裂痕沿固定直线逐段推进，横移躲开",ChampionShape.Fissure,ChampionDefense.Sidestep,1.3f,.65f,1.5f,20,0,18,53,5),
@@ -149,12 +174,12 @@ namespace TomorinTrial
             if(k==ChampionKind.FeiBi || k==ChampionKind.NuoNuo)return TwinSignatureMove(k,Mathf.Clamp(index,0,SkillCount-1));
             if(k==ChampionKind.Remnant)return remnantMoves[Mathf.Clamp(index,0,SkillCount-1)];
             index=Mathf.Clamp(index,0,SkillCount-1);var m=index<8?moves[(int)k][index]:extensions[(int)k][index-8];
+            if(k==ChampionKind.Taffy)return m;
             if(TrySignatureMove(k,index,out var signature))return signature;
             // Preserve slot IDs for saves and replication, but retire repeated aerial slams.
             if(m.shape==ChampionShape.Leap || m.shape==ChampionShape.Dive || m.shape==ChampionShape.TwinPincer)
             {
                 if(k==ChampionKind.Anon)m=M("踏影·进步挑斩","看清前摇后弹反或侧闪",ChampionShape.Thrust,ChampionDefense.Deflect,.95f,.62f,1.3f,4.8f,0,42,48);
-                else if(k==ChampionKind.Taffy)m=M("迁步·侧滑点射","沿枪线侧移，贴身反击换弹",ChampionShape.SlideVolley,ChampionDefense.Sidestep,1.2f,.7f,1.5f,24,0,30,38,3);
                 else if(k==ChampionKind.Penguin)m=M("沉炉·横锤破阵","向后撤出锤弧或弹反",ChampionShape.Cross,ChampionDefense.Deflect,1.35f,.8f,1.6f,4.8f,0,140,58);
                 else if(k==ChampionKind.YaYa)m=M("回燕·双折鞭","逐段弹反或退出鞭尖",ChampionShape.Lash,ChampionDefense.Deflect,1.1f,.75f,1.3f,7,0,100,43,2);
                 else m=M("进步·破阵掌","侧闪掌路或弹反",ChampionShape.Thrust,ChampionDefense.Deflect,1.05f,.7f,1.3f,4.2f,0,50,45,2);
@@ -162,8 +187,8 @@ namespace TomorinTrial
             bool quick=m.shape==ChampionShape.Cut || m.shape==ChampionShape.Cross || m.shape==ChampionShape.Lash;
             bool hammer=k==ChampionKind.Penguin;
             float wind=quick?Mathf.Clamp(m.windup*(hammer?.43f:.48f),hammer?.40f:.30f,hammer?.62f:.66f):m.shape==ChampionShape.Thrust?m.windup*(hammer?.48f:.60f):m.windup*(hammer?.56f:.67f);
-            float interval=Mathf.Max(hammer?.36f:.28f,m.interval*(hammer?.57f:k==ChampionKind.Taffy?.72f:.62f));
-            float recovery=m.recovery*(hammer?.48f:k==ChampionKind.Taffy?1:.64f);
+            float interval=Mathf.Max(hammer?.36f:.28f,m.interval*(hammer?.57f:.62f));
+            float recovery=m.recovery*(hammer?.48f:.64f);
             return new ChampionMove(m.name,m.counter,m.shape,m.defense,wind,interval,Mathf.Max(.45f,recovery),m.range,m.inner,m.angle,m.damage*(hammer?1.10f:1),m.beats);
         }
     }

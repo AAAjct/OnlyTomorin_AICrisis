@@ -44,8 +44,8 @@ namespace TomorinTrial
         void InitializeSpellHud()
         {
             RectTransform parent=touchRoot?touchRoot:root;
-            var bottom=new Vector2(.5f,0);
-            spellHud=Panel("Spell slots",parent,bottom,new Vector2(0,touchRoot?20:16),new Vector2(SpellHudWidth,84),Color.clear);
+            var bottom=new Vector2(touchRoot?.5f:1,0);
+            spellHud=Panel("Spell slots",parent,bottom,new Vector2(touchRoot?0:-42,touchRoot?20:55),new Vector2(SpellHudWidth,84),Color.clear);
             spellHud.pivot=bottom;
             for(int i=0;i<spellButtons.Length;i++)
             {
@@ -100,7 +100,8 @@ namespace TomorinTrial
         {
             var player=game.Player;
             bool playing=game.Mode==TrialMode.Playing && player.Alive && !player.ChoosingBoon && !SettingsOpen;
-            spellHud.gameObject.SetActive(playing);
+            // Keep the spell slots hidden while the cast effects remain active.
+            spellHud.gameObject.SetActive(false);
             bool chanting=playing && player.Chanting;
             float elapsed=player.ChantTime;
             bool showTitle=chanting && elapsed>=CoffinTitleTime;
@@ -118,7 +119,9 @@ namespace TomorinTrial
                 ClearMirrorScreen();
             mirrorTitle.gameObject.SetActive(playing && mirrorTitlePending);
             if(mirrorScreen)mirrorScreen.gameObject.SetActive(playing);
-            if(!playing)return;
+            if(showTitle)UpdateCoffinTitle(elapsed);
+            else if(chanting)UpdateCoffinChant(elapsed);
+            if(!spellHud.gameObject.activeInHierarchy)return;
             var available=(RectTransform)spellHud.parent;
             spellHud.localScale=Vector3.one*Mathf.Clamp(available.rect.width*.78f/SpellHudWidth,.35f,1);
             if(spellBindingVersion!=TrialBindings.Version || spellBindingPad!=game.Input.UsingGamepad)
@@ -142,8 +145,6 @@ namespace TomorinTrial
                 spellIcons[i].color=ready?SpellTints[i]:Color.Lerp(SpellTints[i],muted,.65f)*.78f;
                 spellLabels[i].color=ready?ivory:muted;
             }
-            if(showTitle)UpdateCoffinTitle(elapsed);
-            else if(chanting)UpdateCoffinChant(elapsed);
         }
 
         void InitializeCoffinChant()

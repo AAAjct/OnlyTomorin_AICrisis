@@ -15,7 +15,6 @@ namespace TomorinTrial
         [SerializeField] Vector3 leftFootRest,rightFootRest;
         [SerializeField] Quaternion leftFootRotation,rightFootRotation;
         [SerializeField] float strideCycle=2.6f;
-        [SerializeField] Material weaponMaterial;
         [SerializeField] TrialSkirtRig skirt;
         public void SetSkirt(TrialSkirtRig value){skirt=value;}
         TrialEnemy fighter;
@@ -55,16 +54,26 @@ namespace TomorinTrial
             sole=SupportHeight();ResetPose();
         }
         public void ResetPose(){clock=gait=locomotion=0;localMotion=Vector2.zero;if(actor)lastPosition=actor.position;if(remnantRig)remnantRig.Pose(FighterAction.Free,0,0,0,false,0);else Pose(-1,0,0,false,0);if(trail){trail.Clear();trail.emitting=false;}}
-        public void CreateWeapon(TrialWorld world,GameObject gun,Material lashMaterial)
+        public void CreateWeapon(TrialWorld world,Material lashMaterial)
         {
-            if(kind==ChampionKind.Anon || kind==ChampionKind.Remnant)weapon=TrialWorld.Sword(transform,world.Steel,world.Crimson,world.Glow,true);
+            if(kind==ChampionKind.Remnant)
+            {
+                var blade=Resources.Load<GameObject>("Trial/Models/RemnantGreatsword");
+                weapon=TrialWorld.Sword(transform,world.Steel,world.Crimson,world.Glow,true,weaponModel:blade);
+                foreach(var part in weapon.GetComponentsInChildren<MeshRenderer>())
+                    part.sharedMaterial=part.name=="Grip"?world.DarkWood:part.name.StartsWith("Ferrule")?world.Crimson:part.name.StartsWith("Quillon")?world.Armor:world.Steel;
+            }
+            else if(kind==ChampionKind.Anon)weapon=TrialWorld.Sword(transform,world.Steel,world.Crimson,world.Glow,true);
             else if(kind==ChampionKind.Taffy)
             {
-                weapon=Instantiate(gun,transform).transform;weapon.name="塔菲 · M4 imported weapon";
-                foreach(var c in weapon.GetComponentsInChildren<Collider>())Destroy(c);
-                var rs=weapon.GetComponentsInChildren<Renderer>();var b=rs[0].bounds;foreach(var r in rs)b.Encapsulate(r.bounds);
-                if(weaponMaterial)foreach(var r in rs){var materials=r.sharedMaterials;for(int i=0;i<materials.Length;i++)materials[i]=weaponMaterial;r.sharedMaterials=materials;}
-                weapon.localScale*=.95f/Mathf.Max(b.size.x,b.size.z);
+                weapon=new GameObject("塔菲 · 脉冲护腕").transform;weapon.SetParent(transform,false);
+                TrialWorld.Part("Bracer housing",PrimitiveType.Cube,weapon,new Vector3(0,0,-.13f),new Vector3(.23f,.18f,.35f),world.Armor);
+                for(int side=-1;side<=1;side+=2)
+                {
+                    TrialWorld.Part("Conductor rail",PrimitiveType.Cube,weapon,new Vector3(side*.12f,0,-.06f),new Vector3(.045f,.13f,.39f),world.Gold);
+                    TrialWorld.Part("Pulse strip",PrimitiveType.Cube,weapon,new Vector3(side*.069f,.103f,-.11f),new Vector3(.032f,.035f,.29f),world.Glow);
+                }
+                TrialWorld.Part("Pulse core",PrimitiveType.Sphere,weapon,new Vector3(0,.01f,.105f),Vector3.one*.18f,world.Glow);
             }
             else if(kind==ChampionKind.Penguin)
             {
@@ -98,7 +107,12 @@ namespace TomorinTrial
                 trail.sharedMaterial=lashMaterial;trail.time=.13f;trail.startWidth=.26f;
                 trail.startColor=new Color(.88f,.97f,1,.82f);trail.endColor=new Color(.67f,.79f,.85f,0);
             }
-            if(remnantRig)remnantRig.SetWeapon(weapon);
+            if(remnantRig)
+            {
+                weapon.name="残羽重剑";
+                weapon.localScale=Vector3.Scale(weapon.localScale,new Vector3(6.4f,3.25f,4.2f));
+                remnantRig.SetWeapon(weapon);
+            }
         }
         static void PolishSword(Transform root,TrialWorld world)
         {
@@ -110,12 +124,13 @@ namespace TomorinTrial
         public Transform CloneProjectileWeapon(Transform parent)
         {
             if(!weapon)return null;var clone=Instantiate(weapon.gameObject,parent).transform;clone.name="Pooled flying "+kind+" weapon";
+            if(kind==ChampionKind.Remnant)clone.localScale=weapon.lossyScale;
             foreach(var t in clone.GetComponentsInChildren<TrailRenderer>()){t.emitting=false;t.enabled=false;}
             clone.gameObject.SetActive(false);return clone;
         }
         void LateUpdate()
         {
-            if(kind==ChampionKind.Remnant){if(weapon)weapon.gameObject.SetActive(!brain.WeaponAway);if(trail)trail.emitting=brain.Attacking && !brain.WindingUp && !brain.Recovering;return;}
+            if(kind==ChampionKind.Remnant){if(weapon)weapon.gameObject.SetActive(!brain.WeaponAway);if(trail)trail.emitting=brain.RemnantBladePassing;return;}
             if(!fighter || fighter.CombatFrozen || Time.deltaTime<=0)return;
             float dt=Time.deltaTime;clock+=dt;
             Vector3 displacement=TrialChampion.Planar(actor.position-lastPosition);float distance=displacement.magnitude;lastPosition=actor.position;
@@ -140,7 +155,7 @@ namespace TomorinTrial
             if(kind==ChampionKind.FeiBi){right=new Vector3(.30f,.82f,.38f);left=new Vector3(-.30f,.85f,.35f);lean=8;}
             if(kind==ChampionKind.NuoNuo){right=new Vector3(.32f,.92f,.30f);left=new Vector3(-.32f,.89f,.40f);twist=12;}
             if(kind==ChampionKind.Anon){right=new Vector3(.26f,1.03f,.36f);left=right+new Vector3(-.12f,-.08f,-.08f);angles=new Vector3(-20,0,15);}
-            if(kind==ChampionKind.Taffy){right=new Vector3(.27f,1.28f,.36f);left=new Vector3(-.13f,1.23f,.58f);angles=Vector3.zero;lean=5;}
+            if(kind==ChampionKind.Taffy){right=new Vector3(.27f,1.28f,.36f);left=new Vector3(-.28f,1.03f,.25f);angles=Vector3.zero;lean=5;}
             if(kind==ChampionKind.Penguin){right=new Vector3(.38f,.97f,.30f);left=new Vector3(-.28f,1.0f,.35f);angles=new Vector3(15,0,-35);lean=8;}
             if(kind==ChampionKind.YaYa){right=new Vector3(.43f,1.13f,.14f);left=new Vector3(-.34f,1.30f,.1f);angles=new Vector3(35,0,-60);twist=-12;}
             right.z+=stride*.10f;left.z-=stride*.12f;
@@ -174,7 +189,18 @@ namespace TomorinTrial
                     twist=swing*57;lean=swing*15;
                 }
                 else if(kind==ChampionKind.Taffy)
-                {float recoil=Mathf.Sin(hit*Mathf.PI)*.12f;right.z-=recoil;left.z-=recoil;lean=-recoil*45;twist=move==3?swing*48:4;}
+                {
+                    if(attack.shape==ChampionShape.HarborCurrent)
+                    {
+                        right=Vector3.Lerp(new Vector3(.40f,1.65f,.16f),new Vector3(.24f,.75f,.62f),hit);
+                        angles.x=Mathf.Lerp(-45,55,hit);lean=hit*25;twist=swing*18;
+                    }
+                    else
+                    {
+                        right=Vector3.Lerp(new Vector3(.34f,1.30f,.28f),new Vector3(move==3?-.16f:.18f,1.17f,.76f),hit);
+                        lean=hit*12;twist=swing*(move==3?46:16);
+                    }
+                }
                 else if(kind==ChampionKind.Penguin)
                 {right=Vector3.Lerp(new Vector3(.22f,1.8f,-.1f),new Vector3(.25f,.50f,.75f),hit);left=right+new Vector3(-.18f,-.18f,-.1f);angles=Vector3.Lerp(new Vector3(-35,0,-12),new Vector3(135,0,12),hit);lean=swing*29;twist=move==3?swing*90:swing*12;}
                 else
@@ -274,8 +300,6 @@ namespace TomorinTrial
             {
                 weapon.gameObject.SetActive(!brain || !brain.WeaponAway && !brain.Introducing);
                 weapon.position=J(9)?J(9).position:center+basis*right;weapon.rotation=basis*Quaternion.Euler(angles);
-                // The imported M4's muzzle is -Z; combat projectiles travel along +Z.
-                if(kind==ChampionKind.Taffy){weapon.rotation*=Quaternion.Euler(0,180,0);weapon.position+=basis*new Vector3(0,-.015f,.12f);}
             }
             if(offhand)
             {
@@ -314,8 +338,16 @@ namespace TomorinTrial
                     StepLeg(13,14,15,rightFootRest,rightFootRotation,cycle+Mathf.PI,Vector3.forward,movement);
                     break;
                 case TrialChampion.TerraceCut.Return:
-                    draw=new Vector3(-.15f,1.27f,.42f);contact=new Vector3(.56f,1.11f,.70f);
+                    draw=new Vector3(-.15f,1.21f,.23f);contact=new Vector3(.56f,1.11f,.70f);
                     bladeDraw=new Vector3(35,-82,38);bladeContact=new Vector3(85,78,-29);bodyTurn=-47;
+                    break;
+                case TrialChampion.TerraceCut.StepReturn:
+                    wind=Mathf.Max(wind,Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.15f,p)));
+                    draw=new Vector3(.38f,.81f,-.31f);contact=new Vector3(-.47f,1.42f,.81f);
+                    bladeDraw=new Vector3(110,51,38);bladeContact=new Vector3(40,-87,-21);
+                    bodyTurn=62;crouch=26;
+                    Rotate(10,actor.right,-24*wind*fade);Rotate(11,actor.right,33*wind*fade);
+                    Rotate(13,actor.right,28*wind*(1-hit)*fade);
                     break;
                 case TrialChampion.TerraceCut.Delay:
                     draw=new Vector3(.23f,1.72f,-.14f);contact=new Vector3(-.29f,.73f,.78f);
@@ -365,7 +397,9 @@ namespace TomorinTrial
                     Rotate(13,actor.right,-30*wind*fade);Rotate(14,actor.right,52*wind*fade);
                     break;
                 case TrialChampion.TerraceCut.Charge:
-                    draw=new Vector3(.31f,1.42f,.20f);contact=new Vector3(-.48f,.90f,.77f);
+                    draw=new Vector3(.31f,1.66f,.04f);
+                    Rotate(10,actor.right,-17*wind*fade);
+                    Rotate(11,actor.right,24*wind*fade);contact=new Vector3(-.48f,.90f,.77f);
                     bladeDraw=new Vector3(-35,48,-32);bladeContact=new Vector3(102,-80,26);
                     left=Vector3.Lerp(left,new Vector3(.20f,1.52f,.26f),wind*(1-hit)*fade);crouch=29;
                     break;
@@ -388,6 +422,22 @@ namespace TomorinTrial
                 right.z+=.38f*Mathf.Sin(hit*Mathf.PI)*fade;
             angles=Vector3.Lerp(new Vector3(24,0,17),Vector3.Lerp(bladeDraw,bladeContact,hit),wind*fade);
             lean=crouch*wind*fade;twist=bodyTurn*(-wind+2*hit)*fade;
+
+            if(brain.TerraceHeavyWhiff)
+            {
+                right=Vector3.Lerp(right,new Vector3(-.34f,.60f,.64f),fade);
+                angles=Vector3.Lerp(angles,new Vector3(147,-22,16),fade);
+                lean+=22*fade;
+            }
+
+            float recoil=brain.TerraceBladeRecoil;
+            right=Vector3.Lerp(right,new Vector3(.52f,1.23f,-.09f),recoil);
+            left=Vector3.Lerp(left,new Vector3(-.51f,.92f,.29f),recoil);
+            angles=Vector3.Lerp(angles,new Vector3(-18,78,-44),recoil);
+            lean=Mathf.Lerp(lean,-19,recoil);
+            twist=Mathf.Lerp(twist,-32,recoil);
+            Rotate(13,actor.right,18*recoil);
+            Rotate(14,actor.right,16*recoil);
         }
 
 

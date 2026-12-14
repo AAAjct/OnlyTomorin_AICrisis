@@ -10,6 +10,7 @@ using UnityEngine.UI;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialCombatUpgradeValidation
     {
         public static string Status {get;private set;}="Not run";

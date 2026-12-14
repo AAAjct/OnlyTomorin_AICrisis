@@ -25,7 +25,6 @@ namespace TomorinTrial
                 {
                     var vitals=stats.GetComponent<RectTransform>();vitals.sizeDelta=new Vector2(480,145);
                     experienceBar=Bar("Experience",vitals,new Vector2(96,-86),new Vector2(310,7),new Color(.25f,.75f,.85f));
-                    hpText.rectTransform.anchoredPosition=new Vector2(96,-105);
                     experienceLabel=Label("Experience count",vitals,"",new Vector2(0,1),new Vector2(224,-105),new Vector2(182,19),12,new Color(.35f,.8f,.9f),TextAnchor.UpperRight);
                     runDebuffLabel=Label("Run debuffs",vitals,"",new Vector2(0,1),new Vector2(96,-126),new Vector2(240,18),13,new Color(.55f,.89f,1));
                     upgradeAvailableLabel=Label("Upgrade available",vitals,"可升级",new Vector2(0,1),new Vector2(416,-105),new Vector2(64,19),12,gold);
@@ -35,7 +34,7 @@ namespace TomorinTrial
                 }
             }
             runProgress.gameObject.SetActive(game.IsEndless && game.Mode==TrialMode.Playing);
-            objectiveText.gameObject.SetActive(false);
+            arenaScore.gameObject.SetActive(false);
             if(experienceBar)experienceBar.transform.parent.gameObject.SetActive(game.Mode==TrialMode.Playing);
             string caption=game.Run.Status;
             if(caption!=runProgressCache){runProgressCache=caption;runProgress.text=caption;}
@@ -87,7 +86,8 @@ namespace TomorinTrial
                     shownRunLevel=game.Player.RunLevel;shownPending=game.Player.PendingRunChoices;
                     runHeading.text=$"升级 · Lv.{shownRunLevel} · 词条三选一"+(shownPending>1?$"（待选 {shownPending} 次）":"");
                     for(int i=0;i<3;i++){var affix=game.Player.RunOffers[i];runButtons[i].GetComponentInChildren<Text>().text=TrialAffixCatalog.Name(affix)+$"  {game.Player.AffixStacks(affix)} → {game.Player.AffixStacks(affix)+1}"+"\n\n"+TrialAffixCatalog.Description(affix);}
-                    runButtons[0].Select();
+                    choiceNavigation=false;
+                    if(UnityEngine.EventSystems.EventSystem.current)UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
                 }
             }
             else {shownPending=-1;shownRunLevel=-1;}

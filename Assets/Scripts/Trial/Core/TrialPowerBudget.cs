@@ -7,6 +7,8 @@ namespace TomorinTrial
     public sealed class TrialPowerBudget : MonoBehaviour
     {
         TrialGame game;
+        Scene activeScene;
+        bool inMenu;
         float nextCheck;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Install()
@@ -21,8 +23,17 @@ namespace TomorinTrial
             int limit=requested<=0?-1:requested;
             return session?limit:!focused?15:active?limit:limit<0?30:Mathf.Min(30,limit);
         }
-        void Update()
+        void LateUpdate()
         {
+            var scene=SceneManager.GetActiveScene();
+            if(scene!=activeScene){activeScene=scene;inMenu=scene.path==TrialNetworkManager.MenuScene;}
+            if((game && (!game.Ready || game.Mode==TrialMode.Paused)) || inMenu)
+            {
+                nextCheck=0;
+                if(QualitySettings.vSyncCount!=0)QualitySettings.vSyncCount=0;
+                if(Application.targetFrameRate!=60)Application.targetFrameRate=60;
+                return;
+            }
             if(Time.unscaledTime<nextCheck)return;nextCheck=Time.unscaledTime+.5f;
             int requested=TrialPreferences.MobileFrameRate;
             bool active=game && game.Mode==TrialMode.Playing && !game.Player.ChoosingBoon;

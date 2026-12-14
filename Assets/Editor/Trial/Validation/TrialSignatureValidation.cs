@@ -10,6 +10,7 @@ using UnityEngine.SceneManagement;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialSignatureValidation
     {
         public static string Status {get;private set;}="Idle";

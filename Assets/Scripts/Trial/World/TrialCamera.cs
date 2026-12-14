@@ -1,39 +1,170 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.RendererUtils;
 
 namespace TomorinTrial
 {
     public sealed class TrialCamera : MonoBehaviour
     {
         TrialPlayer player;
-        float yaw,pitch=17,distance=4.6f,shake;
+        const float IdleDistance=3.65f, IdleHeight=1.34f;
+        const float FollowTime=.105f;
+        const float GaitTime=.28f;
+        float moveBlend,sprintBlend,moveVelocity,sprintVelocity;
+        float yaw,pitch=12,shake;
+        float distanceVelocity,heightVelocity,fovVelocity;
+        float focusHeight,baseFov=60,pulseFov;
         Vector3 focus;
         TrialFighter trackedLock;
         Vector3 lockOffset,lockVelocity;
         float yawVelocity;
         bool closeLock, closeCombatFrame;
         Camera view;
-        float currentDistance=4.6f, collisionDistance=4.6f;
+        float currentDistance=IdleDistance;
         float pulse;
-        float clashUntil;
+        float clashUntil,recoilStart=-1,recoilStrength;
+        public void CutRecoil(float strength)
+        {
+            if(InkMainMenu.ReducedMotion)return;
+            recoilStart=Time.unscaledTime;recoilStrength=strength;
+            Kick(strength*.31f);
+        }
+        public void SetBladeRefraction(bool active)
+        {
+            view.GetUniversalAdditionalCameraData().requiresColorOption=active?CameraOverrideOption.On:CameraOverrideOption.UsePipelineSettings;
+        }
         public void BladeClash(){if(InkMainMenu.ReducedMotion)return;clashUntil=Time.unscaledTime+.22f;Kick(.65f);Pulse(6);}
-        Renderer[] localRenderers;
         TrialFighter framedOpponent;
         float frameUntil,frameStrength;
         public void CombatFrame(TrialFighter opponent,float seconds,float strength,bool close=false)
         {if(InkMainMenu.ReducedMotion || !opponent)return;framedOpponent=opponent;frameUntil=Time.unscaledTime+Mathf.Min(seconds,.9f);frameStrength=Mathf.Clamp01(strength);closeCombatFrame=close;}
         public void Pulse(float amount){if(InkMainMenu.ReducedMotion)return;pulse=Mathf.Max(pulse,amount);}
         public bool Frozen { get; set; }
-        public void Initialize(TrialPlayer target)
+        bool inTown;
+        static readonly int TownPlayer=Shader.PropertyToID("_TownPlayer");
+        UniversalRenderer primedRenderer;
+        DepthPrimingMode previousPriming;
+        const uint LocalPlayerLayer=1u<<6;
+        float orbitYaw,orbitPitch;
+        void OnEnable()
         {
-            player=target;view=GetComponent<Camera>();view.fieldOfView=58;view.nearClipPlane=.12f;view.farClipPlane=180;
-            localRenderers=target.GetComponentsInChildren<Renderer>();
+            RenderPipelineManager.beginCameraRendering+=SetReveal;
+            RenderPipelineManager.endCameraRendering+=RestoreVisibility;
+        }
+        void OnDisable()
+        {
+            RenderPipelineManager.beginCameraRendering-=SetReveal;
+            RenderPipelineManager.endCameraRendering-=RestoreVisibility;
+            RestoreVisibility(default,view);
+            Shader.SetGlobalVector(TownPlayer,Vector4.zero);
+        }
+
+        void RestoreVisibility(ScriptableRenderContext context,Camera camera)
+        {
+            if(camera!=view)return;
+            if(primedRenderer!=null)
+            {
+                primedRenderer.depthPrimingMode=previousPriming;
+                primedRenderer=null;
+            }
+            Shader.SetGlobalVector(TownPlayer,Vector4.zero);
+        }
+
+        ActorVisibility actorVisibility;
+        sealed class ActorVisibility : ScriptableRenderPass
+        {
+            sealed class Data { public RendererListHandle playerDepth,playerColor,actors; }
+            static readonly ShaderTagId[] tags={new("DepthOnly"),new("UniversalForward"),new("UniversalForwardOnly"),new("SRPDefaultUnlit")};
+            static readonly ShaderTagId[] forward={new("UniversalForward"),new("UniversalForwardOnly"),new("SRPDefaultUnlit")};
+            public ActorVisibility(){renderPassEvent=RenderPassEvent.AfterRenderingOpaques;}
+
+            public override void RecordRenderGraph(RenderGraph graph,ContextContainer frame)
+            {
+                var resources=frame.Get<UniversalResourceData>();
+                var camera=frame.Get<UniversalCameraData>().camera;
+                var blend=BlendState.defaultValue;
+                blend.blendState0=new RenderTargetBlendState((ColorWriteMask)0);
+                var rendering=frame.Get<UniversalRenderingData>();
+                // Seed only the local model's pixels with its own depth, then resolve self-occlusion
+                // with the original materials. Leave the rest of the scene depth intact for effects.
+                var depth=new RenderStateBlock(RenderStateMask.Depth|RenderStateMask.Blend)
+                {
+                    depthState=new DepthState(true,CompareFunction.Always),blendState=blend
+                };
+                var color=new RenderStateBlock(RenderStateMask.Depth)
+                {
+                    depthState=new DepthState(true,CompareFunction.LessEqual)
+                };
+                var stencil=new RenderStateBlock(RenderStateMask.Stencil|RenderStateMask.Depth|RenderStateMask.Blend)
+                {
+                    stencilReference=8,
+                    stencilState=new StencilState(true,8,8,CompareFunction.Always,StencilOp.Replace),
+                    depthState=new DepthState(false,CompareFunction.Equal),
+                    blendState=blend
+                };
+                RendererListHandle List(ShaderTagId[] passes,uint mask,RenderStateBlock state)
+                {
+                    return graph.CreateRendererList(new RendererListDesc(passes,rendering.cullResults,camera)
+                    {
+                        renderingLayerMask=mask,renderQueueRange=RenderQueueRange.opaque,
+                        rendererConfiguration=rendering.perObjectData,
+                        sortingCriteria=SortingCriteria.CommonOpaque,stateBlock=state
+                    });
+                }
+                using var builder=graph.AddRasterRenderPass<Data>("Player visibility and blade silhouettes",out var data);
+                data.playerDepth=List(tags,LocalPlayerLayer,depth);
+                data.playerColor=List(forward,LocalPlayerLayer,color);
+                data.actors=List(tags,TrialFighter.ActorLayer,stencil);
+                builder.UseRendererList(data.playerDepth);
+                builder.UseRendererList(data.playerColor);
+                builder.UseRendererList(data.actors);
+                builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);
+                builder.SetRenderAttachmentDepth(resources.activeDepthTexture,AccessFlags.ReadWrite);
+                builder.SetRenderFunc(static (Data d,RasterGraphContext ctx)=>
+                {
+                    ctx.cmd.DrawRendererList(d.playerDepth);
+                    ctx.cmd.DrawRendererList(d.playerColor);
+                    ctx.cmd.DrawRendererList(d.actors);
+                });
+            }
+        }
+
+        void SetReveal(ScriptableRenderContext context,Camera camera)
+        {
+            if(camera!=view || !player || (Frozen && inTown))return;
+            var renderer=view.GetUniversalAdditionalCameraData().scriptableRenderer;
+            renderer.EnqueuePass(actorVisibility);
+            // Reject covered fragments before evaluating the market's wet surfaces and lantern lights.
+            if(inTown && !Application.isMobilePlatform && renderer is UniversalRenderer urp)
+            {
+                primedRenderer=urp;
+                previousPriming=urp.depthPrimingMode;
+                urp.depthPrimingMode=DepthPrimingMode.Forced;
+            }
+            if(inTown)
+            {
+                var feet=player.transform.position;
+                Shader.SetGlobalVector(TownPlayer,new Vector4(feet.x,feet.y,feet.z,1));
+            }
+        }
+
+        public void Initialize(TrialPlayer target,bool town=false)
+        {
+            actorVisibility=new ActorVisibility();
+            inTown=town;player=target;view=GetComponent<Camera>();view.fieldOfView=58;view.nearClipPlane=.1f;view.farClipPlane=180;
+            foreach(var part in player.GetComponentsInChildren<Renderer>(true))
+                if(part is MeshRenderer or SkinnedMeshRenderer)part.renderingLayerMask|=LocalPlayerLayer;
             view.clearFlags=CameraClearFlags.Skybox;view.backgroundColor=new Color(.06f,.10f,.13f);
             var data=view.GetUniversalAdditionalCameraData();data.renderPostProcessing=true;data.antialiasing=AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             TrialGraphicsBudget.ApplyCamera(view);
-            var lightObject=new GameObject("Character rim light");lightObject.transform.SetParent(transform,false);lightObject.transform.localPosition=new Vector3(-1,1,1);
-            var light=lightObject.AddComponent<Light>();light.type=LightType.Point;light.color=new Color(.73f,.84f,1);light.intensity=2.8f;light.range=8;
-            focus=player.transform.position+Vector3.up*1.0f;Snap();
+            if(!inTown)
+            {
+                var lightObject=new GameObject("Character rim light");lightObject.transform.SetParent(transform,false);lightObject.transform.localPosition=new Vector3(-1,1,1);
+                var light=lightObject.AddComponent<Light>();light.type=LightType.Point;light.color=new Color(.73f,.84f,1);light.intensity=2.8f;light.range=8;
+            }
+            Snap();
         }
         public Camera View => view;
         public void Look(Vector2 input)
@@ -43,9 +174,17 @@ namespace TomorinTrial
         public void Snap(bool resetPitch=false)
         {
             if(!player)return;
-            if(resetPitch)pitch=15;
+            if(resetPitch)pitch=inTown?10:15;
             trackedLock=null;framedOpponent=null;frameUntil=0;lockVelocity=Vector3.zero;yawVelocity=0;closeLock=false;
-            yaw=player.transform.eulerAngles.y;focus=player.transform.position+Vector3.up;Place(1);
+            yaw=player.transform.eulerAngles.y;
+            distanceVelocity=heightVelocity=fovVelocity=0;
+            moveBlend=sprintBlend=moveVelocity=sprintVelocity=0;
+            orbitYaw=yaw;orbitPitch=pitch;
+            currentDistance=IdleDistance;
+            baseFov=60;
+            focusHeight=IdleHeight;
+            focus=player.transform.position+Vector3.up*focusHeight;
+            Place(1);
         }
         public void Kick(float strength){if(InkMainMenu.ReducedMotion)return;shake=Mathf.Max(shake,strength);}
         void LateUpdate()
@@ -53,10 +192,18 @@ namespace TomorinTrial
             if(!player || Frozen)return;
             float dt=Time.deltaTime;
             if(dt<=0)return;
-            Vector3 desiredFocus=player.transform.position+Vector3.up*1.05f;
+            float move=Mathf.Clamp01(player.MoveBlend);
+            moveBlend=Mathf.SmoothDamp(moveBlend,move,ref moveVelocity,GaitTime,Mathf.Infinity,dt);
+            sprintBlend=Mathf.SmoothDamp(sprintBlend,player.Sprinting?move:0,ref sprintVelocity,GaitTime,Mathf.Infinity,dt);
+            float height=player.Locked?1.05f:Mathf.Lerp(IdleHeight,1.68f,moveBlend)+.44f*sprintBlend;
+            if(inTown)height=Mathf.Lerp(1.17f,1.43f,moveBlend);
+            float previousHeight=focusHeight;
+            focusHeight=Mathf.SmoothDamp(focusHeight,height,ref heightVelocity,FollowTime,Mathf.Infinity,dt);
+            focus.y+=focusHeight-previousHeight;
+            Vector3 desiredFocus=player.transform.position+Vector3.up*focusHeight;
             if(framedOpponent && Time.unscaledTime<frameUntil)
             {
-                // Brief framing preserves heading and camera collision; it never takes input away.
+                // Brief framing preserves heading; it never takes input away.
                 float cue=Mathf.Sin(Mathf.Clamp01((frameUntil-Time.unscaledTime)/.9f)*Mathf.PI)*frameStrength;
                 Vector3 framedOffset=framedOpponent.transform.position-player.transform.position;
                 framedOffset.y=Mathf.Clamp(framedOffset.y,-.4f,.6f);
@@ -87,42 +234,55 @@ namespace TomorinTrial
                     else yawVelocity=0;
                 }
                 else yawVelocity=0;
-                float wall=player.LockTarget is TrialEnemy target && target.Champion && target.Champion.TerraceDuel
-                    ?Mathf.Clamp01((3-target.Champion.DuelWallDistance(player.transform.position))/3):0;
-                pitch=Mathf.Lerp(pitch,Mathf.Lerp(17,32,wall),1-Mathf.Exp(-6*dt));
+                pitch=Mathf.Lerp(pitch,Mathf.Lerp(27,16,Mathf.InverseLerp(1.8f,7,rawDistance)),1-Mathf.Exp(-6*dt));
+                if(player.LockTarget is TrialEnemy giant && giant.Champion && giant.Champion.IsRemnant)desiredFocus.y+=.85f;
                 desiredFocus+=lockOffset*.11f*Mathf.Clamp01(1-delta.magnitude/15);
             }
             else {trackedLock=null;lockVelocity=Vector3.zero;yawVelocity=0;closeLock=false;}
-            focus=Vector3.Lerp(focus,desiredFocus,1-Mathf.Exp(-12*dt));
+            float follow=1-Mathf.Exp(-12*dt);
+            float planarFollow=player.Locked?follow:1-Mathf.Exp(-(inTown?20:40)*dt);
+            focus.x=Mathf.Lerp(focus.x,desiredFocus.x,planarFollow);
+            focus.z=Mathf.Lerp(focus.z,desiredFocus.z,planarFollow);
+            focus.y=Mathf.Lerp(focus.y,desiredFocus.y,follow);
             Place(dt);
         }
         void Place(float dt)
         {
-            Quaternion rotation=Quaternion.Euler(pitch,yaw,0);
+            float response=inTown?1-Mathf.Exp(-90*dt):1;
+            orbitYaw=Mathf.LerpAngle(orbitYaw,yaw,response);
+            orbitPitch=Mathf.Lerp(orbitPitch,pitch,response);
+            Quaternion rotation=Quaternion.Euler(orbitPitch,orbitYaw,0);
             Vector3 boom=rotation*Vector3.back;
             bool bossLocked=player.LockTarget is TrialEnemy enemy && enemy.IsBoss;
-            float targetDistance=player.Locked?(bossLocked?7.4f:5.2f):player.Sprinting?5.25f:distance;
+            float targetDistance=player.Locked?(bossLocked?7.4f:5.2f):Mathf.Lerp(IdleDistance,4.20f,moveBlend)+.65f*sprintBlend;
             if(bossLocked && player.LockTarget is TrialEnemy terrace && terrace.Champion && terrace.Champion.TerraceDuel)
-                targetDistance=Mathf.Lerp(4.5f,6.8f,Mathf.Clamp01(terrace.Champion.DuelWallDistance(player.transform.position)/3));
+                targetDistance=6.8f;
+            if(player.Locked && player.LockTarget is TrialEnemy giant && giant.Champion && giant.Champion.IsRemnant)targetDistance=8.6f;
             if(closeCombatFrame && framedOpponent && !InkMainMenu.ReducedMotion && Time.unscaledTime<frameUntil)
                 targetDistance-=1.35f*frameStrength*Mathf.Sin(Mathf.Clamp01((frameUntil-Time.unscaledTime)/.9f)*Mathf.PI);
-            currentDistance=Mathf.Lerp(currentDistance,targetDistance,1-Mathf.Exp(-5*dt));
+            currentDistance=Mathf.SmoothDamp(currentDistance,targetDistance,ref distanceVelocity,player.Locked?.2f:FollowTime,Mathf.Infinity,dt);
             pulse=Mathf.MoveTowards(pulse,0,Time.unscaledDeltaTime*24);
-            view.fieldOfView=Mathf.Lerp(view.fieldOfView,(player.Sprinting?66:player.Locked && bossLocked?64:60)+pulse,1-Mathf.Exp(-12*Time.unscaledDeltaTime));
-            float desired=currentDistance;
-            if(Physics.SphereCast(focus,.18f,boom,out var hit,desired,1,QueryTriggerInteraction.Ignore))desired=Mathf.Max(.5f,hit.distance-.08f);
-            collisionDistance=desired<collisionDistance?desired:Mathf.Lerp(collisionDistance,desired,1-Mathf.Exp(-7*dt));
-            Vector3 point=focus+boom*collisionDistance+rotation*Vector3.right*.30f;
-            var sight=point-focus;
-            if(Physics.SphereCast(focus,.23f,sight.normalized,out var shoulderHit,sight.magnitude,1,QueryTriggerInteraction.Ignore))point=focus+sight.normalized*Mathf.Max(.15f,shoulderHit.distance-.07f);
+            float targetFov=player.Locked?(player.Sprinting?66:bossLocked?64:60):60+6*sprintBlend;
+            baseFov=Mathf.SmoothDamp(baseFov,targetFov,ref fovVelocity,FollowTime,Mathf.Infinity,dt);
+            pulseFov=Mathf.Lerp(pulseFov,pulse,1-Mathf.Exp(-12*Time.unscaledDeltaTime));
+            float age=Time.unscaledTime-recoilStart;
+            float recoil=InkMainMenu.ReducedMotion || age>.4f?0:recoilStrength*Mathf.Exp(-age*14)*Mathf.Cos(age*27);
+            view.fieldOfView=baseFov+pulseFov-3.8f*recoil;
             shake=Mathf.MoveTowards(shake,0,dt*1.7f);
-            transform.position=point+new Vector3(Mathf.Sin(Time.unscaledTime*89),Mathf.Sin(Time.unscaledTime*103),0)*shake*.11f;
             float clash=Mathf.Clamp01((clashUntil-Time.unscaledTime)/.22f);
-            transform.position+=rotation*new Vector3(Mathf.Sin(Time.unscaledTime*171)*.065f,Mathf.Sin(Time.unscaledTime*137)*.025f,0)*clash*clash;
-            transform.rotation=Quaternion.LookRotation(focus-transform.position);
-            bool hidden=(point-(player.transform.position+Vector3.up*1.1f)).sqrMagnitude<.81f;
-            if(localRenderers!=null)foreach(var renderer in localRenderers)if(renderer)renderer.forceRenderingOff=hidden;
+            // Bound follow lag and combat framing by the space available inside the view.
+            var feet=player.transform.position;
+            var center=feet+Vector3.up*.94f;
+            float distance=Mathf.Max(2.8f,currentDistance-.14f*recoil);
+            float halfFov=view.fieldOfView*.5f*Mathf.Deg2Rad;
+            float safeOffset=Mathf.Max(0,distance*Mathf.Sin(halfFov*.88f)-1.05f);
+            var aim=center+Vector3.ClampMagnitude(focus-center,safeOffset);
+            Vector3 point=aim+boom*distance+rotation*Vector3.right*(player.Locked?.76f:0);
+            point+=new Vector3(Mathf.Sin(Time.unscaledTime*89),Mathf.Sin(Time.unscaledTime*103),0)*shake*.11f;
+            point+=rotation*new Vector3(Mathf.Sin(Time.unscaledTime*171)*.065f,Mathf.Sin(Time.unscaledTime*137)*.025f,0)*clash*clash;
+
+            point.y=Mathf.Max(point.y,feet.y+.32f);
+            transform.SetPositionAndRotation(point,Quaternion.LookRotation(aim-point));
         }
-        void OnDestroy(){if(localRenderers!=null)foreach(var renderer in localRenderers)if(renderer)renderer.forceRenderingOff=false;}
     }
 }

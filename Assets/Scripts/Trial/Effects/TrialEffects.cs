@@ -31,6 +31,7 @@ namespace TomorinTrial
                 var color=ps.colorOverLifetime;color.enabled=true;var gradient=new Gradient();gradient.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(new Color(1,.35f,.05f),1)},new[]{new GradientAlphaKey(1,0),new GradientAlphaKey(0,1)});color.color=gradient;
                 ps.GetComponent<ParticleSystemRenderer>().sharedMaterial=particles;pool.Add(ps);
             }
+            LoadCombatAudio();
             CreateSound("swing",.32f,180,.23f,1);CreateSound("hit",.22f,90,.35f,2);
             CreateSound("parry",.65f,820,.29f,3);CreateSound("block",.18f,540,.38f,3);CreateSound("warning",.36f,280,.14f,3);
             CreateSound("dodge",.27f,75,.13f,1);CreateSound("heal",.9f,520,.13f,3);CreateSound("death",.9f,65,.24f,2);
@@ -39,14 +40,15 @@ namespace TomorinTrial
             CreateSound("spellCoffin",.85f,82,.30f,2);
             for(int i=0;i<14;i++){var voice=new GameObject("SFX voice "+i);voice.transform.SetParent(transform,false);var s=voice.AddComponent<AudioSource>();s.spatialBlend=.65f;s.rolloffMode=AudioRolloffMode.Linear;s.minDistance=2;s.maxDistance=24;s.volume=.55f;sources.Add(s);}
             CreateAmbience();
-            InitializeImpactEffects();InitializeTides();LoadCombatAudio();InitializeSpellVoices();
+            InitializeImpactEffects();InitializeTides();InitializeSpellVoices();
+            PrepareMarket();
             if(owner.Level==TrialLevel.Anon)return;
-            AmbientParticles(owner.World.Root,owner.World.ShrinePosition+Vector3.up,26,new Color(1,.58f,.16f),.035f,1.2f);
             AmbientParticles(owner.World.Root,new Vector3(0,5,5),100,new Color(.65f,.11f,.035f),.065f,.7f,24);
         }
 
         void CreateSound(string key,float duration,float frequency,float volume,int kind)
         {
+            if(sounds.ContainsKey(key))return;
             const int rate=22050;var samples=new float[(int)(duration*rate)];var random=new System.Random(key.Length*79+kind);
             float filtered=0;
             for(int i=0;i<samples.Length;i++)
@@ -102,7 +104,7 @@ namespace TomorinTrial
                 nextFlightSound[key]=Time.unscaledTime+.075f;
             }
             clip=NextCombatClip(key,clip);
-            bool boss=key=="warning" || key=="tideCharge" || key=="tideImpact" || key=="bubbleCast" || key=="bubblePop" || key=="heavy";
+            bool boss=key=="warning" || key=="terraceBell" || key=="tideCharge" || key=="tideImpact" || key=="bubbleCast" || key=="bubblePop" || key=="heavy";
             bool clash=key=="parry" || key=="block" || key=="counter";
             bool attack=ComboAudioSet.Contains(key) || key=="swing" || key=="hit" || key=="impactHeavy" || key=="finish" || key=="charge" || key=="landing";
             var source=sources[boss?10+nextWarningSource++%4:nextSource++%10];
@@ -138,12 +140,17 @@ namespace TomorinTrial
                 return;
             }
             if(PlaySpellCue(value,localPlayer))return;
-            PolishPlayerArt(value);
+            if(game.Level==TrialLevel.BigFish)
+            {
+                if(value.cue==TrialCombatCue.SwordTurn)return;
+            }
+            else PolishPlayerArt(value);
             if(PlaySwordCue(value,localPlayer))return;
             if(TrialNetworkManager.SessionActive)
             {
                 float hold=value.cue==TrialCombatCue.Parry?.115f:value.cue is TrialCombatCue.Block or TrialCombatCue.PerfectBlock?.03f:value.cue==TrialCombatCue.Kill || value.cue==TrialCombatCue.FinisherHit?.12f:value.cue==TrialCombatCue.HeavyHit?.095f:value.cue==TrialCombatCue.Hit?.065f:0;
-                if(value.cue==TrialCombatCue.HeavyHit && value.amount==TrialCombatEvent.BlinkSlashImpact)hold=TrialCombatEvent.BlinkSlashHitStop;
+                if(value.cue is TrialCombatCue.Hit or TrialCombatCue.HeavyHit or TrialCombatCue.FinisherHit or TrialCombatCue.Kill)
+                    hold=ContactDuration(value,hold);
                 if(hold>0 && value.amount!=TrialCombatEvent.ContactOnlyImpact)TrialNetworkManager.Current.PlayerById(value.player)?.HoldCombat(hold);
             }
             if(PlayImpactCue(value,localPlayer))return;
@@ -160,9 +167,7 @@ namespace TomorinTrial
                 Vector3 center=value.position+Vector3.up;
                 Vector3 contact=center+direction*.65f;
                 Sound("block",contact);
-                Burst(contact,new Color(1.55f,.95f,.42f),32);
-                SlashEffect(center,direction,new Color(.48f,.78f,1),.85f,width:.10f,duration:.15f);
-                SlashEffect(contact,direction,new Color(1,.85f,.55f),.32f,ring:true,duration:.12f);
+                CutImpact(new TrialCombatEvent{position=contact,forward=direction,player=value.player},value.cue==TrialCombatCue.PerfectBlock,false);
                 if(localPlayer)
                 {
                     game.CameraRig.Kick(.18f);HitStop(.025f);
@@ -179,12 +184,9 @@ namespace TomorinTrial
         }
         void PlayParryVisuals(Vector3 contact,Vector3 forward,int player,bool localPlayer)
         {
-            InkBloom(contact,-forward*.8f,2.1f);
-            Burst(contact,new Color(2.4f,.16f,.045f),72);
-            SlashEffect(contact,forward,new Color(1,.12f,.08f),2.7f,true);
-            SlashEffect(contact,forward,new Color(1,.76f,.38f),1.6f);
-            Art(new TrialCombatEvent{cue=TrialCombatCue.CrescentCut,position=contact,forward=forward,player=player},.24f);
-            if(localPlayer)game.Hud.Flash(new Color(1,.45f,.22f,.15f));
+            CutImpact(new TrialCombatEvent{position=contact,forward=forward,player=player},true,true);
+            PressureBurst(contact,forward,1.85f);
+            if(localPlayer && !InkMainMenu.ReducedMotion)game.Hud.Flash(new Color(.72f,.86f,1,.085f));
         }
         public void TickTime()
         {
@@ -198,6 +200,6 @@ namespace TomorinTrial
             else Time.timeScale=Mathf.Lerp(.30f,1,Mathf.InverseLerp(perfectDodgeSlowUntil,perfectDodgeSlowUntil+.065f,now));
         }
         public void ResumeSwordReturn(){stopUntil=slowUntil=perfectDodgeSlowUntil=0;}
-        void OnDestroy(){if(signatureMaterial)Destroy(signatureMaterial);DisposeImpactEffects();DisposeSwordArtEffects();DisposeSpellVisuals();Time.timeScale=1;foreach(var clip in generatedSounds)if(clip)Destroy(clip);if(particles)Destroy(particles);if(petalMesh)Destroy(petalMesh);}
+        void OnDestroy(){ReleaseMarket();if(chipMesh)Destroy(chipMesh);if(strokes)Destroy(strokes);if(droplets)Destroy(droplets);if(signatureMaterial)Destroy(signatureMaterial);if(bladeGlint)Destroy(bladeGlint);DisposeImpactEffects();DisposeSwordArtEffects();DisposeSpellVisuals();Time.timeScale=1;foreach(var clip in generatedSounds)if(clip)Destroy(clip);if(particles)Destroy(particles);}
     }
 }

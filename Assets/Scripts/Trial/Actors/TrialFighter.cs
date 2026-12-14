@@ -25,13 +25,13 @@ namespace TomorinTrial
         protected void ClearCombatHold(){combatFreezeUntil=0;}
         public bool Alive => Health > 0;
         public float Progress => ActionDuration > 0 ? Mathf.Clamp01(ActionTime / ActionDuration) : 0;
-        public bool AttackActive => (!(this is TrialPlayer) || TrialPlayer.HasSwordContact(Combo)) && (Action == FighterAction.Light || Action == FighterAction.Heavy || (this is TrialPlayer && Action==FighterAction.Dodge && Combo==7)) && Progress >= (this is TrialPlayer && Action==FighterAction.Light?.22f:.33f) && Progress <= (this is TrialPlayer && Action==FighterAction.Light?.54f:.63f);
+        public bool AttackActive => (!(this is TrialPlayer) || TrialPlayer.HasSwordContact(Combo)) && (Action == FighterAction.Light || Action == FighterAction.Heavy || (this is TrialPlayer && Action==FighterAction.Dodge && Combo==7)) && Progress >= (this is TrialPlayer && Action==FighterAction.Light?(TrialPlayer.IsAdvancingCut(Combo)?.30f:.22f):.33f) && Progress <= (this is TrialPlayer && Action==FighterAction.Light?.54f:.63f);
         public bool Invulnerable
         {
             get
             {
-                if(this is TrialEnemy enemy && (enemy.BreakoutInvulnerable || enemy.Champion &&
-                    (enemy.Champion.Evading || enemy.Champion.Introducing || enemy.Champion.TerraceChangingPhase)))return true;
+                if(this is TrialEnemy enemy && (enemy.BreakoutInvulnerable || enemy.Boss && enemy.Boss.Diving || enemy.Champion &&
+                    (enemy.Champion.Evading || enemy.Champion.Introducing)))return true;
                 var player=this as TrialPlayer;
                 if(Action==FighterAction.Dodge)
                     return ActionTime>=(player?player.DodgeSafeStart:.025f) && ActionTime<=(player?player.DodgeSafeEnd:TrialPlayer.DodgeInvulnerabilityEnd);
@@ -69,7 +69,18 @@ namespace TomorinTrial
             return true;
         }
         protected void ClearSpellControl()=>spellControlRemaining=0;
-        protected Renderer[] renderers;
+        internal const uint ActorLayer=1u<<7;
+        Renderer[] body;
+        protected Renderer[] renderers
+        {
+            get=>body;
+            set
+            {
+                body=value;
+                foreach(var r in body)
+                    if(r is SkinnedMeshRenderer or MeshRenderer)r.renderingLayerMask|=ActorLayer;
+            }
+        }
         protected MaterialPropertyBlock flashProperties;
         Color[] authoredEmission;
         protected virtual float StaminaRecoveryRate => Guarding?0:29;
@@ -163,7 +174,7 @@ namespace TomorinTrial
                 hitFlash = Mathf.Max(0,hitFlash-dt);
                 SetHitEmission(new Color(2,.58f,.17f) * (hitFlash / .16f));
             }
-            if (transform.position.y < -8 && Alive) ReceiveHit(null, 9999, 0, true);
+            if (transform.position.y < -8 && Alive && this is TrialEnemy) ReceiveHit(null, 9999, 0, true);
         }
 
         protected virtual void TickGravity(float dt)

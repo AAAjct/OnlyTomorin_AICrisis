@@ -22,6 +22,11 @@ namespace TomorinTrial
         TrialPlayer observed;
         float lightHabit,parryHabit,guardHabit,lastActionTime;
         int combo;
+        Vector3 lastPosition;
+        float lateral,retreat;
+        // Only sustained movement counts. A single sidestep should still beat a thrust.
+        public bool Circling=>Mathf.Abs(lateral)>.48f;
+        public bool Kiting=>retreat>.55f;
         bool basicLight,wasGuarding;
 
         internal static bool IsBasicLight(TrialFighter actor)
@@ -30,15 +35,29 @@ namespace TomorinTrial
         public void Reset()
         {
             observed=null;Action=FighterAction.Free;ActionAge=GuardAge=DodgeHabit=0;
-            lightHabit=parryHabit=guardHabit=lastActionTime=0;combo=0;basicLight=wasGuarding=false;
+            lightHabit=parryHabit=guardHabit=lastActionTime=0;lateral=retreat=0;combo=0;basicLight=wasGuarding=false;
         }
 
-        public void Tick(TrialPlayer target,float dt)
+        public void Tick(TrialPlayer target,float dt,Transform observer=null)
         {
             if(!target || !target.Alive){Reset();return;}
             bool newTarget=observed!=target;
             if(newTarget){Reset();observed=target;}
             dt=Mathf.Max(0,dt);
+            var position=target.transform.position;
+            if(observer && !newTarget && dt>0)
+            {
+                Vector3 step=position-lastPosition;
+                var away=Vector3.ProjectOnPlane(position-observer.position,Vector3.up).normalized;
+                if(step.sqrMagnitude<1 && target.Action!=FighterAction.Dodge)
+                {
+                    lateral+=Mathf.Clamp(Vector3.Dot(Vector3.Cross(Vector3.up,away),step)/3,-dt,dt);
+                    retreat+=Mathf.Clamp(Vector3.Dot(away,step)/3,-dt,dt);
+                }
+                lateral=Mathf.MoveTowards(Mathf.Clamp(lateral,-1,1),0,dt*.38f);
+                retreat=Mathf.MoveTowards(Mathf.Clamp01(retreat),0,dt*.38f);
+            }
+            lastPosition=position;
             DodgeHabit=Mathf.Max(0,DodgeHabit-dt*.22f);
             lightHabit=Mathf.Max(0,lightHabit-dt*.48f);
             guardHabit=Mathf.Max(0,guardHabit-dt*.34f);
@@ -81,6 +100,10 @@ namespace TomorinTrial
             bool chase=move.shape==ChampionShape.Thrust || move.shape==ChampionShape.DashCut ||
                 move.shape==ChampionShape.Snipe || move.shape==ChampionShape.Bullets || move.shape==ChampionShape.Lash ||
                 move.shape==ChampionShape.BladeWave || move.shape==ChampionShape.Rocket;
+            if(Circling && distance<move.range && (move.shape is ChampionShape.Spiral or ChampionShape.Stomp or ChampionShape.Ring || move.angle>=110 && move.shape==ChampionShape.Cut))
+                score=Mathf.Max(score,2.7f);
+            if(Kiting && distance>5 && (chase || move.shape is ChampionShape.Leap or ChampionShape.Dive))
+                score=Mathf.Max(score,3.2f);
             if((Healing || Charging) && chase && distance<=move.range)
                 score=Mathf.Max(score,(Healing?5.8f:4.4f)-move.windup);
             return score;

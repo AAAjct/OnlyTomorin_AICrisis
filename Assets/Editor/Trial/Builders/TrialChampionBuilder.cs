@@ -24,13 +24,6 @@ namespace TomorinTrial.Editor
             if(EditorApplication.isPlaying)throw new InvalidOperationException("Exit Play Mode before repairing assets.");
             var report=new System.Text.StringBuilder();
             foreach(var kind in new[]{ChampionKind.FeiBi,ChampionKind.NuoNuo,ChampionKind.YaYa}){BuildCharacter(kind,report);BakeAnimations(kind);}
-            var gun=AssetDatabase.LoadAssetAtPath<Material>(MeshFolder+"/ChampionGun.mat");
-            if(!gun){gun=new Material(Shader.Find("Universal Render Pipeline/Lit"));AssetDatabase.CreateAsset(gun,MeshFolder+"/ChampionGun.mat");}
-            gun.SetTexture("_BaseMap",AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/ThirdParty/Low Poly Weapons VOL.1/Textures_Guns.png"));
-            gun.SetColor("_BaseColor",Color.white);gun.SetFloat("_Metallic",.45f);gun.SetFloat("_Smoothness",.38f);EditorUtility.SetDirty(gun);
-            var prefab=PrefabUtility.LoadPrefabContents(PrefabPath((int)ChampionKind.Taffy));
-            try{var so=new SerializedObject(prefab.GetComponent<TrialChampionRig>());so.FindProperty("weaponMaterial").objectReferenceValue=gun;so.ApplyModifiedPropertiesWithoutUndo();PrefabUtility.SaveAsPrefabAsset(prefab,PrefabPath((int)ChampionKind.Taffy));}
-            finally{PrefabUtility.UnloadPrefabContents(prefab);}
             AssetDatabase.SaveAssets();Debug.Log(report.ToString());
         }
 
@@ -56,10 +49,10 @@ namespace TomorinTrial.Editor
                         var so=new SerializedObject(game);so.FindProperty("initialLevel").enumValueIndex=(int)level;
                         var models=so.FindProperty("championModels");models.arraySize=6;
                         for(int k=0;k<6;k++)models.GetArrayElementAtIndex(k).objectReferenceValue=AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath(k));
-                        so.FindProperty("championGun").objectReferenceValue=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ThirdParty/Low Poly Weapons VOL.1/Prefabs/M4_8.prefab");so.ApplyModifiedPropertiesWithoutUndo();
+                        so.ApplyModifiedPropertiesWithoutUndo();
                         var camera=new GameObject("Main Camera");SceneManager.MoveGameObjectToScene(camera,scene);camera.tag="MainCamera";camera.AddComponent<Camera>();camera.AddComponent<AudioListener>();camera.transform.SetPositionAndRotation(new Vector3(0,3,3),Quaternion.Euler(17,0,0));
                         // Inspector-readable guide is also a convenient scene entry landmark.
-                        var guide=new GameObject("48m arena · "+TrialChampionCatalog.Lesson(level));SceneManager.MoveGameObjectToScene(guide,scene);
+                        var guide=new GameObject((level==TrialLevel.Taffy?"Pulse Harbor · ":"48m arena · ")+TrialChampionCatalog.Lesson(level));SceneManager.MoveGameObjectToScene(guide,scene);
                         EditorSceneManager.SaveScene(scene,TrialChampionCatalog.Scene(level));report.AppendLine("SCENE "+TrialChampionCatalog.Scene(level));
                     }
                     finally{EditorSceneManager.CloseScene(scene,true);}
@@ -100,8 +93,6 @@ namespace TomorinTrial.Editor
                     if(t!=model.transform && t.childCount==0 && !t.GetComponent<Renderer>() && !used.Contains(t) && !bones.Contains(t))UnityEngine.Object.DestroyImmediate(t.gameObject);
                 var rig=root.AddComponent<TrialChampionRig>();rig.Configure(kind,model.transform,bones);
                 if(kind==ChampionKind.Anon)TrialAnonSkirtRepair.Apply(root);
-                if(kind==ChampionKind.Taffy)
-                {var so=new SerializedObject(rig);so.FindProperty("weaponMaterial").objectReferenceValue=AssetDatabase.LoadAssetAtPath<Material>(MeshFolder+"/ChampionGun.mat");so.ApplyModifiedPropertiesWithoutUndo();}
                 rig.Pose(-1,0,0,false,0);
                 PrefabUtility.SaveAsPrefabAsset(root,PrefabPath((int)kind));
                 report.AppendLine(kind+": "+root.GetComponentsInChildren<SkinnedMeshRenderer>().Count(s=>s.sharedMesh && s.sharedMesh.vertexCount>0)+" animated meshes; 16 driven joints");

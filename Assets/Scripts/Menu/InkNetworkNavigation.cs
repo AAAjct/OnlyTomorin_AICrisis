@@ -127,8 +127,8 @@ namespace TomorinTrial
 
         void RestoreNetworkFocus()
         {
-            if(!EventSystem.current || !network.gameObject.activeSelf || quitPanel.activeSelf ||
-                settings.gameObject.activeInHierarchy || TrialSettingsPanel.InputBlocked || NetworkLevelsOpen || levelList && levelList.activeSelf)return;
+            if(!NavigationActive || !EventSystem.current || !network.gameObject.activeSelf ||
+                settings.gameObject.activeInHierarchy || TrialSettingsPanel.InputBlocked || NetworkLevelsOpen || slots)return;
             var current=EventSystem.current.currentSelectedGameObject;
             var selected=current?current.GetComponent<Selectable>():null;
             if(!networkOrder.Contains(selected) && networkOrder.Count>0)
@@ -159,14 +159,14 @@ namespace TomorinTrial
 
         bool UpdateNetworkNavigation(InputField field,Gamepad pad,Keyboard keys)
         {
-            bool active=network.gameObject.activeInHierarchy && !quitPanel.activeSelf && !settings.gameObject.activeInHierarchy;
+            bool active=network.gameObject.activeInHierarchy && !settings.gameObject.activeInHierarchy;
             SetManualNetworkNavigation(active);
             if(!active)return false;
             if(!EventSystem.current || TrialSettingsPanel.InputBlocked)return true;
             if(NetworkLevelsOpen)
             {
                 var selected=EventSystem.current.currentSelectedGameObject;
-                if(!selected || !selected.transform.IsChildOf(networkLevels))networkDifficulty[0].Select();
+                if(NavigationActive && (!selected || !selected.transform.IsChildOf(networkLevels)))networkDifficulty[0].Select();
             }
             else RestoreNetworkFocus();
 

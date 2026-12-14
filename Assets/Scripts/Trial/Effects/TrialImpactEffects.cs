@@ -16,6 +16,7 @@ namespace TomorinTrial
         readonly ArcEffect[] arcs=new ArcEffect[16];
         readonly GhostFrame[] ghosts=new GhostFrame[5];
         readonly GhostFrame[] perfectDodgeGhosts=new GhostFrame[8];
+        readonly List<Material> ghostSlots=new List<Material>();
         static readonly Color PerfectDodgeTint=new Color(.24f,.78f,1.18f);
         readonly Vector3[] slashPoints=new Vector3[49];
         MaterialPropertyBlock ghostProperties;
@@ -26,8 +27,109 @@ namespace TomorinTrial
         int nextArc,nextGhost,nextPerfectDodgeGhost;
         public void SlowMotion(float seconds){slowUntil=Mathf.Max(slowUntil,Time.unscaledTime+seconds);}
 
+        ParticleSystem hotSparks,vapor;
+        Texture2D vaporTexture;
+        Material vaporMaterial;
+
+        void InitVapor()
+        {
+            vapor=Instantiate(pool[0],transform);vapor.name="Pressure vapor";
+            var main=vapor.main;main.gravityModifier=-.12f;main.maxParticles=80;
+            var shape=vapor.shape;shape.enabled=false;
+            var size=vapor.sizeOverLifetime;size.enabled=true;
+            size.size=new ParticleSystem.MinMaxCurve(1,AnimationCurve.EaseInOut(0,.48f,1,1.6f));
+            var color=vapor.colorOverLifetime;
+            var gradient=new Gradient();
+            gradient.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(new Color(.43f,.51f,.57f),1)},
+                new[]{new GradientAlphaKey(1,0),new GradientAlphaKey(.36f,.42f),new GradientAlphaKey(0,1)});
+            color.color=gradient;
+            const int n=96;
+            vaporTexture=new Texture2D(n,n,TextureFormat.RGBA32,true){name="Torn mist",wrapMode=TextureWrapMode.Clamp};
+            var texels=new Color32[n*n];
+            for(int i=0;i<texels.Length;i++)
+            {
+                float x=(i%n+.5f)/n,y=(i/n+.5f)/n;
+                float r=new Vector2(x-.5f,y-.5f).magnitude*2;
+                float curl=Mathf.PerlinNoise(x*5,y*5);
+                float wisps=Mathf.PerlinNoise(x*11+curl*2,y*9+curl*3);
+                float density=Mathf.Clamp01((curl*.65f+wisps*.6f-.23f)*1.75f);
+                texels[i]=new Color(1,1,1,density*(1-Mathf.SmoothStep(0,1,r)));
+            }
+            vaporTexture.SetPixels32(texels);vaporTexture.Apply(true,true);
+            vaporMaterial=new Material(particles);vaporMaterial.SetTexture("_BaseMap",vaporTexture);
+            vapor.GetComponent<ParticleSystemRenderer>().sharedMaterial=vaporMaterial;
+        }
+        void PressureBurst(Vector3 point,Vector3 forward,float force)
+        {
+            Vector3 side=Vector3.Cross(Vector3.up,forward).normalized;
+            int count=TrialGraphicsBudget.Performance?5:force>1?16:9;
+            for(int i=0;i<count;i++)
+            {
+                float angle=i*2.39996f;
+                Vector3 outwards=side*Mathf.Cos(angle)+Vector3.up*Mathf.Sin(angle)-forward*.21f;
+                vapor.Emit(new ParticleSystem.EmitParams{
+                    position=point+outwards*.17f*force,velocity=outwards*((1.7f+i%4)*force),
+                    startLifetime=.18f+i%5*.048f,rotation=i*137.5f,angularVelocity=i%2==0?68:-51,
+                    startSize=(.78f+i%4*.22f)*force,startColor=new Color(.86f,.93f,1,.46f)},1);
+            }
+        }
+        Light contactLight;
+        float lightUntil,lightPeak;
+        static float ContactDuration(TrialCombatEvent hit,float fallback)=>
+            hit.amount==TrialCombatEvent.BlinkSlashImpact?TrialCombatEvent.BlinkSlashHitStop:
+            hit.amount>0 && hit.amount<=.15f?hit.amount:fallback;
+
+        void CutImpact(TrialCombatEvent hit,bool heavy,bool finish)
+        {
+            Vector3 side=Vector3.Cross(Vector3.up,hit.forward).normalized;
+            if(side.sqrMagnitude<.01f)side=Vector3.right;
+            var attacker=TrialNetworkManager.SessionActive?TrialNetworkManager.Current.PlayerById(hit.player):game.Player;
+            int move=attacker?attacker.Combo:0;
+            float slope=move==1 || move==TrialPlayer.WheelFinish?.12f:move==18 || move==19?-.85f:.62f;
+            Vector3 axis=(side+Vector3.up*slope).normalized;
+            if(move==2 || move==TrialPlayer.ThreadPierce)axis=hit.forward;
+            float size=finish?1.7f:heavy?1.23f:.82f;
+            Vector3 point=hit.position-hit.forward*.26f;
+            PressureBurst(point,hit.forward,size*.77f);
+            for(int j=0;j<2;j++)
+            {
+                Vector3 ray=j==0?axis:Vector3.Cross(axis,hit.forward)+Vector3.up*.28f;
+                var line=Ribbon(new Color(2.5f,1.14f,.37f),size*(j==0?.098f:.052f),j==0?.096f:.052f,5);
+                for(int k=0;k<5;k++)RibbonPoint(line,k,point+ray*((k-2)*size*(j==0?.82f:.38f)));
+            }
+            int count=TrialGraphicsBudget.Performance?7:finish?34:heavy?23:14;
+            for(int i=0;i<count;i++)
+            {
+                float a=i*2.39996f;
+                Vector3 cone=side*Mathf.Cos(a)+Vector3.up*Mathf.Sin(a);
+                Vector3 fan=side*(move==1 || move==18?1:-1)+Vector3.up*.52f;
+                Vector3 direction=cone*(i%4==0?1.4f:.66f)+fan-hit.forward*(.18f+i%4*.14f);
+                var spark=new ParticleSystem.EmitParams{
+                    position=point+direction*.12f,velocity=direction.normalized*((i%3==0?17:4+i*7%10)*size),
+                    startLifetime=.085f+i%8*.029f,startSize=.022f+i%5*.006f,
+                    startColor=i%3==0?new Color(1,.34f,.035f):new Color(1,.64f,.16f)};
+                hotSparks.Emit(spark,1);
+            }
+            if(!TrialGraphicsBudget.Performance && !Application.isMobilePlatform && !InkMainMenu.ReducedMotion)
+            {
+                contactLight.transform.position=point-hit.forward*.42f;
+                lightPeak=size*4.2f;contactLight.intensity=lightPeak;lightUntil=Time.unscaledTime+.115f;
+            }
+        }
+
         void InitializeImpactEffects()
         {
+            InitVapor();
+            var objSparks=new GameObject("Blade contact");objSparks.transform.SetParent(transform,false);
+            contactLight=objSparks.AddComponent<Light>();contactLight.type=LightType.Point;
+            contactLight.intensity=0;contactLight.range=3.7f;contactLight.color=new Color(1,.54f,.23f);
+            hotSparks=Instantiate(pool[0],transform);hotSparks.name="Hot fragments";
+            var main=hotSparks.main;main.maxParticles=220;main.gravityModifier=1.65f;
+            var shape=hotSparks.shape;shape.enabled=false;
+            signatureMaterial=new Material(Resources.Load<Shader>("Trial/VFX/SignatureEnergy")){name="Signature combat luminous filaments"};
+            var renderer=hotSparks.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial=signatureMaterial;
+            renderer.renderMode=ParticleSystemRenderMode.Stretch;renderer.velocityScale=.056f;renderer.lengthScale=1.8f;
             ghostProperties=new MaterialPropertyBlock();
             ghostMaterial=new Material(InkMaterial);ghostMaterial.SetFloat("_Feather",0);
             for(int i=0;i<arcs.Length;i++)
@@ -117,7 +219,7 @@ namespace TomorinTrial
             while(ghost.meshes.Count<skins.Length)
             {
                 var obj=new GameObject("Ghost mesh");obj.transform.SetParent(ghost.root.transform,false);
-                var mesh=new Mesh{name="Baked blink silhouette"};obj.AddComponent<MeshFilter>().sharedMesh=mesh;ghost.meshes.Add(mesh);
+                var mesh=new Mesh{name="Baked blink silhouette"};mesh.MarkDynamic();obj.AddComponent<MeshFilter>().sharedMesh=mesh;ghost.meshes.Add(mesh);
                 var renderer=obj.AddComponent<MeshRenderer>();renderer.sharedMaterial=material;renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=false;ghost.renderers.Add(renderer);
             }
             ghost.lifetime=lifetime;ghost.strength=strength;ghost.until=Time.unscaledTime+lifetime;
@@ -131,11 +233,14 @@ namespace TomorinTrial
                 var t=renderer.transform;
                 t.SetPositionAndRotation(skin.transform.position+offset,skin.transform.rotation);
                 t.localScale=skin.transform.lossyScale;
-                if(dodgeTrail && renderer.sharedMaterials.Length!=ghost.meshes[i].subMeshCount)
+                if(dodgeTrail)
                 {
-                    var materials=new Material[ghost.meshes[i].subMeshCount];
-                    for(int slot=0;slot<materials.Length;slot++)materials[slot]=material;
-                    renderer.sharedMaterials=materials;
+                    renderer.GetSharedMaterials(ghostSlots);
+                    int slots=ghost.meshes[i].subMeshCount;
+                    if(ghostSlots.Count==slots)continue;
+                    ghostSlots.Clear();
+                    for(int slot=0;slot<slots;slot++)ghostSlots.Add(material);
+                    renderer.SetSharedMaterials(ghostSlots);
                 }
             }
             ghost.root.SetActive(true);
@@ -167,8 +272,6 @@ namespace TomorinTrial
             if(cue==TrialCombatCue.Dodge)
             {
                 Sound("dodge",value.position);
-                var actor=TrialNetworkManager.SessionActive?TrialNetworkManager.Current.PlayerById(value.player):game.Player;
-                if(actor)Afterimage(actor,false);
                 return true;
             }
             if(cue==TrialCombatCue.Heal)
@@ -176,7 +279,7 @@ namespace TomorinTrial
             if(cue==TrialCombatCue.ChargeReady)
             {SlashEffect(value.position,value.forward,new Color(1,.72f,.25f),.9f,true);Burst(value.position,new Color(1,.8f,.3f),22);Sound("charge",value.position);if(local)Rumble(.15f,.35f,.08f);return true;}
             if(cue==TrialCombatCue.CutThrough)
-            {SlashEffect(value.position,value.forward,new Color(1,.85f,.45f),2.2f);Burst(value.position,new Color(1,.86f,.5f),60);Sound("counter",value.position);if(local){HitStop(.09f);Rumble(.6f,.85f,.15f);game.CameraRig.Pulse(6);game.Hud.Flash(new Color(1,.84f,.4f,.12f));}return true;}
+            {Burst(value.position,new Color(.58f,.62f,.84f),7);Sound("counter",value.position);if(local){HitStop(.09f);Rumble(.6f,.85f,.15f);game.CameraRig.Pulse(6);game.Hud.Flash(new Color(1,.84f,.4f,.12f));}return true;}
             if(cue==TrialCombatCue.SkillImpact)
             {ShowSkillImpact(value.position,new Color(value.forward.x,value.forward.y,value.forward.z));return true;}
             if(cue is TrialCombatCue.RunFrostOrbCast or TrialCombatCue.RunFrostOrbImpact)
@@ -200,11 +303,21 @@ namespace TomorinTrial
             if(cue==TrialCombatCue.Hit || cue==TrialCombatCue.HeavyHit || cue==TrialCombatCue.FinisherHit || cue==TrialCombatCue.Kill || cue==TrialCombatCue.SwordFlowHit)
             {
                 bool heavy=cue!=TrialCombatCue.Hit,kill=cue==TrialCombatCue.Kill,finish=cue==TrialCombatCue.FinisherHit;
-                Burst(value.position,kill?new Color(1,.4f,.12f):new Color(1,.85f,.6f),kill?85:heavy?50:24);
-                SlashEffect(value.position,value.forward,kill?new Color(1,.35f,.1f):Color.white,heavy?1.8f:1.1f);
+                if(game.Level==TrialLevel.BigFish)
+                    Burst(value.position,new Color(.78f,1,.88f),heavy?15:7);
+                else
+                {
+                    Burst(value.position,kill?new Color(1,.4f,.12f):new Color(1,.85f,.6f),kill?32:heavy?12:6);
+                }
                 if(value.amount==TrialCombatEvent.ContactOnlyImpact)return true;
+                CutImpact(value,heavy,kill || finish);
                 Sound(ContactSoundKey(value,kill || finish?"finish":heavy?"impactHeavy":"hit"),value.position,Random.Range(finish?.82f:.94f,finish?.92f:1.05f));
-                if(local){game.CameraRig.Kick(kill || finish?.52f:heavy?.34f:.18f);game.CameraRig.Pulse(kill || finish?4:heavy?2:1);if(cue!=TrialCombatCue.SwordFlowHit)HitStop(value.amount==TrialCombatEvent.BlinkSlashImpact?TrialCombatEvent.BlinkSlashHitStop:kill || finish?.115f:heavy?.085f:.055f);Rumble(finish?.65f:heavy?.5f:.18f,kill || finish?.9f:.55f,finish?.14f:heavy?.10f:.06f);}
+                if(local)
+                {
+                    game.CameraRig.CutRecoil(kill || finish?1:heavy?.72f:.34f);
+                    if(cue!=TrialCombatCue.SwordFlowHit)HitStop(ContactDuration(value,kill || finish?.115f:heavy?.085f:.055f));
+                    Rumble(finish?.65f:heavy?.5f:.18f,kill || finish?.9f:.55f,finish?.14f:heavy?.10f:.06f);
+                }
                 return true;
             }
             if(cue==TrialCombatCue.PerfectDodge)
@@ -219,23 +332,26 @@ namespace TomorinTrial
                     if(!TrialNetworkManager.SessionActive && !InkMainMenu.ReducedMotion)perfectDodgeSlowUntil=Time.unscaledTime+.34f;
                     game.CameraRig.Pulse(3);Rumble(.10f,.80f,.14f);
                     game.Hud.Flash(new Color(.34f,.78f,1,.10f));
-                    game.Hud.Notify("完美闪避 · 轻：闪身横斩 / 重：后跃落劈雷吼炮·雷龙",1.8f);
+                    game.Hud.Notify(game.Level==TrialLevel.BigFish?"完美闪避 · 轻：闪身横斩 / 重：返潮斩":"完美闪避 · 轻：闪身横斩 / 重：后跃落劈雷吼炮·雷龙",1.8f);
                 }
                 return true;
             }
             if(cue==TrialCombatCue.BlinkSlash || cue==TrialCombatCue.Reversal)
             {
                 bool counter=cue==TrialCombatCue.Reversal;
-                Color tint=counter?new Color(1,.73f,.22f):new Color(.48f,.018f,.045f);
-                SlashEffect(value.position,value.forward,tint,counter?2.6f:1.7f);
-                Burst(value.position,tint,counter?85:24);
+                if(counter)
+                {
+                    Color tint=new Color(1,.73f,.22f);
+                    SlashEffect(value.position,value.forward,tint,2.6f);
+                    Burst(value.position,tint,85);
+                }
                 Sound(counter?"counter":"blink",value.position);
                 if(counter)SlowMotion(.42f);
                 if(local)
                 {
                     if(!counter)perfectDodgeSlowUntil=Mathf.Min(perfectDodgeSlowUntil,Time.unscaledTime);
                     game.CameraRig.Pulse(counter?8:4);Rumble(.3f,counter?.9f:.4f,.12f);
-                    game.Hud.Flash(new Color(tint.r,tint.g,tint.b,counter?.16f:.08f));
+                    if(counter)game.Hud.Flash(new Color(1,.73f,.22f,.16f));
                     if(counter)game.Hud.Notify("反斩",.8f);
                 }
                 return true;
@@ -244,6 +360,8 @@ namespace TomorinTrial
         }
         void TickImpactEffects()
         {
+            float brightness=Mathf.Clamp01((lightUntil-Time.unscaledTime)/.115f);
+            if(contactLight.intensity>0)contactLight.intensity=lightPeak*brightness*brightness;
             foreach(var arc in arcs)if(arc!=null && arc.line.enabled)
             {float alpha=Mathf.Clamp01((arc.until-Time.unscaledTime)/arc.lifetime);arc.line.enabled=alpha>0;var c=arc.tint;c.a=alpha;arc.line.startColor=arc.line.endColor=c;}
             FadeGhosts(ghosts);FadeGhosts(perfectDodgeGhosts);
@@ -296,6 +414,8 @@ namespace TomorinTrial
         void DisposeImpactEffects()
         {
             StopRumble();
+            if(vaporMaterial)Destroy(vaporMaterial);
+            if(vaporTexture)Destroy(vaporTexture);
             if(tideMaterial)Destroy(tideMaterial);
             foreach(var ghost in ghosts)if(ghost!=null)foreach(var mesh in ghost.meshes)Destroy(mesh);
             foreach(var ghost in perfectDodgeGhosts)if(ghost!=null)foreach(var mesh in ghost.meshes)Destroy(mesh);

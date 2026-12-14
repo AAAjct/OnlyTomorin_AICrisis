@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Rendering.Universal;
 
 namespace TomorinTrial
 {
@@ -12,7 +13,7 @@ namespace TomorinTrial
         Button wardrobeFirst;
         readonly List<(Button button, Text caption, TrialOutfit mask, TrialOutfit value)> wardrobeChoices = new();
         GameObject wardrobeStage;
-        Transform wardrobeVisual, wardrobeInitialSword, wardrobeMingShuang, wardrobeScabbard;
+        Transform wardrobeVisual, wardrobeInitialSword, wardrobeBingYan, wardrobeEmber;
         TrialRig wardrobeRig;
         RenderTexture wardrobeTexture;
         Material[] wardrobeMaterials;
@@ -34,24 +35,26 @@ namespace TomorinTrial
             if (!wardrobePanel) BuildWardrobe();
             Show(wardrobePanel);
             RefreshWardrobe(TrialAppearance.Saved);
-            wardrobeFirst.Select();
+            ClearSelection();
         }
 
         void CloseWardrobe()
         {
-            Show(home);
-            wardrobeButton.Select();
+            CyberMenu.Close(wardrobePanel.gameObject, () => Show(home));
         }
 
         void BuildWardrobe()
         {
-            var card = wardrobePanel = Panel("Wardrobe card", root, 0, 0, 1120, 680, Paper);
+            wardrobePanel = Panel("Wardrobe", root, 0, 0, 0, 0, CyberMenu.Shade);
+            Stretch(wardrobePanel);
+            var card = Panel("Wardrobe card", wardrobePanel, 0, 0, 1120, 680, CyberMenu.Surface);
+            card.anchorMin = card.anchorMax = card.pivot = new Vector2(.5f,.5f);
             card.GetComponent<Image>().raycastTarget = true;
-            Line(card, 0, 0, 3, 680, Red);
-            Label(card, "装扮", 36, 23, 420, 56, 34, Ink);
-            Label(card, "部件", 620, 98, 455, 32, 20, Grey);
-            Line(card, 590, 86, 1, 566, new Color(.25f,.28f,.27f,.2f));
-            var preview = Rect("Tomorin preview area", card, new Vector2(36,86), new Vector2(518,566));
+            CyberMenu.Background(card);
+            Label(card, "装扮", 618, 44, 420, 56, 46, CyberMenu.White).font = CyberMenu.Brush;
+            Line(card, 620, 116, 444, 1, CyberMenu.Tile);
+            Line(card, 620, 116, 58, 2, CyberMenu.Pink);
+            var preview = Rect("Tomorin preview area", card, new Vector2(32,34), new Vector2(570,612));
             var previewImage = Rect("Live Tomorin preview", preview, Vector2.zero, Vector2.zero);
             previewImage.pivot = new Vector2(.5f,.5f);
             Stretch(previewImage);
@@ -61,13 +64,20 @@ namespace TomorinTrial
             else
             {
                 image.enabled = false;
-                Label(preview, "主角模型不可用", 0, 0, 518, 566, 20, Grey, TextAnchor.MiddleCenter);
+                Label(preview, "主角模型不可用", 0, 0, 518, 566, 20, CyberMenu.Muted, TextAnchor.MiddleCenter);
             }
 
+            foreach (int x in new[] { 0, 568 })
+            {
+                Line(preview, x, 0, 2, 36, CyberMenu.Cyan);
+                Line(preview, x, 576, 2, 36, CyberMenu.Cyan);
+                Line(preview, x == 0 ? 0 : 534, 0, 36, 2, CyberMenu.Cyan);
+                Line(preview, x == 0 ? 0 : 534, 610, 36, 2, CyberMenu.Cyan);
+            }
             var hat = WardrobeRow(card, "斗笠", 150, TrialOutfit.Hat, ("佩戴", TrialOutfit.Hat), ("不佩戴", TrialOutfit.None));
-            var sword = WardrobeRow(card, "剑", 258, TrialOutfit.Swords, ("初始", TrialOutfit.InitialSword), ("鸣霜", TrialOutfit.MingShuang));
+            var sword = WardrobeRow(card, "剑", 258, TrialOutfit.Swords, ("初始", TrialOutfit.InitialSword), ("冰焰", TrialOutfit.BingYan));
             var mask = WardrobeRow(card, "口罩", 366, TrialOutfit.Mask, ("佩戴", TrialOutfit.Mask), ("不佩戴", TrialOutfit.None));
-            var done = WardrobeChoice(card, "返回", 900, 576, 156, CloseWardrobe);
+            var done = MenuChoice(card, "返回", 854, 594, 210, CloseWardrobe);
             Button[][] rows = {hat, sword, mask, new[] {done}};
             for (int row = 0; row < rows.Length; row++)
             {
@@ -80,19 +90,17 @@ namespace TomorinTrial
                         left:current[(column+current.Length-1)%current.Length], right:current[(column+1)%current.Length]);
             }
             wardrobeFirst = hat[0];
-            TrialMenuLayout.StretchContents(card);
-            Stretch(card);
         }
 
         Button[] WardrobeRow(RectTransform card, string part, int y, TrialOutfit mask,
             params (string label, TrialOutfit value)[] choices)
         {
-            Label(card, part, 620, y, 450, 30, 22, Ink);
+            Label(card, part, 620, y, 450, 32, 27, CyberMenu.White).font = CyberMenu.Brush;
             var buttons = new Button[choices.Length];
             for (int i = 0; i < choices.Length; i++)
             {
                 var choice = choices[i];
-                var button = WardrobeChoice(card, choice.label, 620+i*150, y+38, 136, () =>
+                var button = MenuChoice(card, choice.label, 620+i*234, y+38, 210, () =>
                 {
                     var outfit = (TrialAppearance.Saved & ~mask) | choice.value;
                     TrialAppearance.Saved = outfit;
@@ -104,19 +112,16 @@ namespace TomorinTrial
             return buttons;
         }
 
-        Button WardrobeChoice(RectTransform card, string caption, int x, int y, int width, UnityEngine.Events.UnityAction click)
+        Button MenuChoice(RectTransform card, string caption, int x, int y, int width, UnityEngine.Events.UnityAction click)
         {
-            var rect = Panel(caption, card, x, y, width, 44, new Color(.88f,.86f,.81f));
+            var rect = Panel(caption, card, x, y, width, 52, CyberMenu.Tile);
             var image = rect.GetComponent<Image>();
             image.raycastTarget = true;
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
-            var colors = button.colors;
-            colors.highlightedColor = new Color(.87f,.83f,.78f);
-            colors.selectedColor = colors.highlightedColor;
-            colors.pressedColor = new Color(.75f,.70f,.63f);
-            button.colors = colors;
-            Label(rect, caption, 0, 0, width, 44, 19, Ink, TextAnchor.MiddleCenter);
+            CyberMenu.Stroke(image);
+            rect.gameObject.AddComponent<TrialSettingsFocus>();
+            Label(rect, caption, 0, 0, width, 52, 27, CyberMenu.White, TextAnchor.MiddleCenter).font = CyberMenu.Brush;
             button.onClick.AddListener(click);
             return button;
         }
@@ -126,18 +131,18 @@ namespace TomorinTrial
             foreach (var choice in wardrobeChoices)
             {
                 bool selected = (outfit & choice.mask) == choice.value;
-                choice.button.image.color = selected ? Red : new Color(.88f,.86f,.81f);
-                choice.caption.color = selected ? Paper : Ink;
+                choice.caption.color = selected ? CyberMenu.Cyan : CyberMenu.White;
+                choice.caption.text = (selected ? "●  " : "") + choice.button.name;
             }
             if (!wardrobeVisual) return;
 
             TrialAppearance.ApplyAccessories(wardrobeVisual, outfit);
             var sword = outfit & TrialOutfit.Swords;
             wardrobeInitialSword.gameObject.SetActive(sword == TrialOutfit.InitialSword);
-            wardrobeMingShuang.gameObject.SetActive(sword == TrialOutfit.MingShuang);
-            if (wardrobeScabbard) wardrobeScabbard.gameObject.SetActive(sword == TrialOutfit.MingShuang);
-            wardrobeRig.SetWeapon(sword == TrialOutfit.MingShuang ? wardrobeMingShuang : wardrobeInitialSword);
-            wardrobeRig.SetScabbard(sword == TrialOutfit.InitialSword ? null : wardrobeScabbard);
+            wardrobeBingYan.gameObject.SetActive(sword == TrialOutfit.BingYan);
+            if (wardrobeEmber) wardrobeEmber.gameObject.SetActive(sword == TrialOutfit.BingYan);
+            wardrobeRig.SetWeapon(sword == TrialOutfit.BingYan ? wardrobeBingYan : wardrobeInitialSword);
+            wardrobeRig.SetOffhand(sword == TrialOutfit.InitialSword ? null : wardrobeEmber);
             wardrobeRig.PreviewSwordLocomotion(0, 0, 0);
         }
 
@@ -164,8 +169,10 @@ namespace TomorinTrial
                 PreviewMaterial(shader, new Color(.92f,.75f,.42f))
             };
             wardrobeInitialSword = TrialWorld.Sword(hand, wardrobeMaterials[0], wardrobeMaterials[1], wardrobeMaterials[2], false, TrialOutfit.InitialSword);
-            wardrobeMingShuang = TrialWorld.Sword(hand, wardrobeMaterials[0], wardrobeMaterials[1], wardrobeMaterials[2], false);
-            wardrobeScabbard = TrialWorld.SwordScabbard(actor);
+            wardrobeBingYan = TrialWorld.Sword(hand, wardrobeMaterials[0], wardrobeMaterials[1], wardrobeMaterials[2], false);
+            wardrobeEmber = Instantiate(Resources.Load<GameObject>("Trial/Models/EmberRelic"),actor,false).transform;
+
+            Instantiate(Resources.Load<GameObject>("UI/GroveStage"), actor, false);
 
             var light = new GameObject("Wardrobe light").AddComponent<Light>();
             light.transform.SetParent(actor, false);
@@ -174,15 +181,22 @@ namespace TomorinTrial
             light.intensity = 1.45f;
             light.shadows = LightShadows.None;
 
-            wardrobeTexture = new RenderTexture(840, 900, 24) { name = "Wardrobe preview", antiAliasing = 2 };
+            var rim = new GameObject("Lantern rim").AddComponent<Light>();
+            rim.transform.SetParent(actor, false);
+            rim.transform.localPosition = new Vector3(-1.1f, 1.8f, -.85f);
+            rim.type = LightType.Point;
+            rim.color = new Color(1, .65f, .35f);
+            rim.range = 3.5f;
+            rim.intensity = 4;
+            wardrobeTexture = new RenderTexture(840, 900, 24) { name = "Wardrobe preview", antiAliasing = 1 };
             var camera = new GameObject("Wardrobe camera").AddComponent<Camera>();
             camera.transform.SetParent(actor, false);
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(.22f,.28f,.30f);
-            camera.orthographic = true;
+            camera.backgroundColor = new Color(.06f,.16f,.21f);
             camera.nearClipPlane = .1f;
-            camera.farClipPlane = 12;
-            camera.allowHDR = false;
+            camera.farClipPlane = 50;
+            camera.allowHDR = true;
+            camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             camera.targetTexture = wardrobeTexture;
             image.texture = wardrobeTexture;
             image.raycastTarget = true;

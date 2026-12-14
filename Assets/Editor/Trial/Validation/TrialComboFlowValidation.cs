@@ -8,6 +8,7 @@ using UnityEngine;
 
 namespace TomorinTrial.Editor
 {
+[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
 public static partial class TrialComboFlowValidation
 {
     public static string Status {get;private set;}="Not run";
@@ -141,14 +142,15 @@ public static partial class TrialComboFlowValidation
 
         Reset();Tick(step,5,0,Vector2.up);Advance(TrialPlayer.DodgeLightLinkTime+.001f);
         start=p.transform.position;
+        p.ReceiveHit(target,10,0);
         Tick(.004f,5,0,Vector2.up);Advance(.13f);
         Check(p.Action==FighterAction.Dodge && p.transform.position.z-start.z>4.3f,
-            "A second quick dodge waits for the first lunge to finish driving at "+fps+" FPS");
+            "A perfect evade refunds cooldown while preserving the first lunge's drive at "+fps+" FPS");
         Check(Vector3.Dot(p.DodgeDirection,Vector3.forward)>.99f,
             "A buffered dodge retains its direction after movement is released at "+fps+" FPS");
         Advance(TrialPlayer.DodgeLightLinkTime+.001f);
-        Check(p.Action==FighterAction.Light && p.Combo==TrialPlayer.RollThrust,
-            "The second quick light stays buffered through the next dodge at "+fps+" FPS");
+        Check(p.Action==FighterAction.Light && p.Combo==TrialPlayer.BlinkHorizontalSlash,
+            "The second quick light spends the perfect evade reward after the next dodge at "+fps+" FPS");
     }
 
     static void CrowdLightChecks()
@@ -252,7 +254,12 @@ public static partial class TrialComboFlowValidation
                 var before=p.transform.position;Tick(step);
                 Check(Vector3.Distance(before,p.transform.position)>.005f,"Dodge follow-up inherits movement on its first frame at "+fps+" FPS");
             }
-            Reset();Tick(step,4,0,Vector2.up);Advance(.45f);
+            Reset();Tick(step,4,0,Vector2.up);
+            var rollStart=p.transform.position;
+            Advance(.49f);
+            Check(p.Action==FighterAction.Dodge && !p.Invulnerable,"Roll continues without extending invulnerability at "+fps+" FPS");
+            Advance(.012f);
+            Check(Mathf.Abs(Vector3.Distance(rollStart,p.transform.position)-4.2f)<.05f,"Roll distance at "+fps+" FPS");
             Check(p.Action==FighterAction.Free,"Dodge finishes before late-input grace check at "+fps+" FPS");
             Tick(.001f,1);Check(p.Combo==TrialPlayer.RollThrust,"A light just after dodge still selects the thrust at "+fps+" FPS");
             Reset();Tick(step,4);Advance(.65f);Tick(.001f,1);

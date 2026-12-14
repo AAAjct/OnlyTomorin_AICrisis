@@ -15,7 +15,7 @@ namespace TomorinTrial.Editor
         {
             if(EditorApplication.isPlaying)throw new InvalidOperationException("Exit Play Mode first.");
             var previous=SceneManager.GetActiveScene();
-            var source=EditorSceneManager.OpenScene("Assets/Scenes/TwinLotusCourt.unity",OpenSceneMode.Additive);
+            var source=EditorSceneManager.OpenScene(TrialChampionCatalog.Scene(TrialLevel.Twins),OpenSceneMode.Additive);
             try
             {
                 var original=source.GetRootGameObjects().SelectMany(o=>o.GetComponentsInChildren<TrialGame>()).Single();

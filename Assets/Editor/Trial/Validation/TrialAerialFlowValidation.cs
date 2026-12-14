@@ -9,6 +9,7 @@ using UnityEngine;
 namespace TomorinTrial.Editor
 {
     // Observe actual LateUpdate poses and frame-to-frame displacement, not just route IDs.
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialAerialFlowValidation
     {
         public static string Status {get;private set;}="Not run";

@@ -3,6 +3,7 @@ using UnityEngine;
 
 namespace TomorinTrial
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public sealed partial class TrialEffects
     {
         static readonly Vector3 CoffinSize=new Vector3(1.78f,3.2f,1.65f);

@@ -12,8 +12,8 @@ namespace TomorinTrial
     // The host owns the existing combat simulation. Peers send controls, never damage or transforms.
     public sealed partial class TrialNetworkManager : NetworkManager
     {
-        public const string MenuScene = "Assets/Scenes/InkStart.unity";
-        public const string GameScene = "Assets/Scenes/AshenCourt.unity";
+        public const string MenuScene = "Assets/Scenes/MainMenu.unity";
+        public static string GameScene => TrialChampionCatalog.Scene(TrialLevel.BigFish);
         public static TrialNetworkManager Current => singleton as TrialNetworkManager;
         public static bool SessionActive => NetworkServer.active || NetworkClient.active;
         static bool reopenMultiplayerMenu;
@@ -60,11 +60,11 @@ namespace TomorinTrial
         {
             get
             {
-                string value=PlayerPrefs.GetString("Ink.Name","");
+                string value=TrialSave.GetString("Ink.Name","");
                 if(!string.IsNullOrWhiteSpace(value) && value!="旅人" && value!="房主")return value;
                 value="玩家"+Guid.NewGuid().ToString("N").Substring(0,8);
-                PlayerPrefs.SetString("Ink.Name",value);
-                PlayerPrefs.Save();
+                TrialSave.SetString("Ink.Name",value);
+                TrialSave.Save();
                 return value;
             }
         }
@@ -184,10 +184,10 @@ namespace TomorinTrial
                 if (address.Length == 0 || address.Contains("://") || address.Contains("/") || address.Contains(" "))
                 { SetStatus("请输入有效的 IP 或域名"); return false; }
                 networkAddress = address;
-                PlayerPrefs.SetString("Ink.Address", address);
+                TrialSave.SetString("Ink.Address", address);
             }
             directTransport.port = port;
-            PlayerPrefs.SetInt("Ink.Port", port);
+            TrialSave.SetInt("Ink.Port", port);
             SaveNickname(nickname);
             return true;
         }
@@ -195,7 +195,7 @@ namespace TomorinTrial
         {
             var value = string.IsNullOrWhiteSpace(nickname) ? SavedPlayerName : nickname.Trim();
             PlayerName = value.Substring(0, Math.Min(12, value.Length));
-            PlayerPrefs.SetString("Ink.Name", PlayerName); PlayerPrefs.Save();
+            TrialSave.SetString("Ink.Name", PlayerName); TrialSave.Save();
         }
         public void AdjustRoomCapacity(int change)
         {
@@ -527,8 +527,6 @@ namespace TomorinTrial
                 reviveAt.Remove(id);
                 if (id == LocalId) input.SetNetworkYaw(game.CameraRig.transform.eulerAngles.y);
                 if (!(id == LocalId && paused)) actor.Tick(Time.deltaTime, input);
-                if (!game.IsArena && !game.IsRunStage && input.Interact && Vector3.Distance(actor.transform.position, game.World.ShrinePosition) < 2.6f && !HasNearbyEnemy(game,actor))
-                { actor.Restore(game.World.ShrinePosition + Vector3.right * 1.5f); }
             }
             CheckPartyDefeat(game);
             if (!waiting && !WaitingForBoons && game.Mode != TrialMode.Victory && game.Mode != TrialMode.Dead)
@@ -588,8 +586,6 @@ namespace TomorinTrial
                 if(!actors.TryGetValue(id,out var actor) || !actor || actor.Alive)return;
             reviveAt.Clear();game.EnterDefeat();
         }
-        static bool HasNearbyEnemy(TrialGame game,TrialPlayer player)
-        {foreach(var enemy in game.Enemies)if(enemy.Alive && enemy.Awakened && (enemy.transform.position-player.transform.position).sqrMagnitude<81)return true;return false;}
         Vector3 SafestArenaSpawn(TrialGame game,int id)
         {
             Vector3 best=game.ArenaSpawn(id);float distance=-1;
@@ -604,11 +600,26 @@ namespace TomorinTrial
         public string NameOf(TrialPlayer player)
         {foreach(var pair in actors)if(pair.Value==player)return names.TryGetValue(pair.Key,out var label)?label:"旅人";return "旅人";}
         TrialOutfit OutfitOf(int id)=>outfits.TryGetValue(id,out var outfit)?outfit:TrialOutfit.Default;
+        readonly List<(string name,int kills,int deaths)> scoreRows=new();
+        string scoreboard="竞技场 · 自由决斗";
         public string ArenaScoreboard()
         {
-            string result="竞技场 · 自由决斗";
-            foreach(var pair in actors)if(pair.Value)result+=$"\n{NameOf(pair.Value)}  {pair.Value.Kills} 击杀 / {pair.Value.Deaths} 阵亡";
-            return result;
+            int index=0;
+            bool changed=false;
+            foreach(var (id,player) in actors)
+            {
+                if(!player)continue;
+                var row=(names.GetValueOrDefault(id,"旅人"),player.Kills,player.Deaths);
+                if(index==scoreRows.Count){scoreRows.Add(row);changed=true;}
+                else if(scoreRows[index]!=row){scoreRows[index]=row;changed=true;}
+                index++;
+            }
+            if(!changed && index==scoreRows.Count)return scoreboard;
+            scoreRows.RemoveRange(index,scoreRows.Count-index);
+            var text=new System.Text.StringBuilder("竞技场 · 自由决斗");
+            foreach(var (name,kills,deaths) in scoreRows)
+                text.Append('\n').Append(name).Append("  ").Append(kills).Append(" 击杀 / ").Append(deaths).Append(" 阵亡");
+            return scoreboard=text.ToString();
         }
         TrialPlayer NearestPlayer(Vector3 point, TrialPlayer fallback)
         {

@@ -61,8 +61,8 @@ namespace TomorinTrial
             StyleLobbyButton(begin, network, "开始游戏", 1030, 706, 246, 58, primary: true);
 
             relayMode = manager.Busy ? manager.RelaySession : Application.platform != RuntimePlatform.WebGLPlayer;
-            port.text = PlayerPrefs.GetInt("Ink.Port", 7777).ToString();
-            string savedAddress = PlayerPrefs.GetString("Ink.Address", "127.0.0.1");
+            port.text = TrialSave.GetInt("Ink.Port", 7777).ToString();
+            string savedAddress = TrialSave.GetString("Ink.Address", "127.0.0.1");
             address.text = (savedAddress.Contains(":") ? "[" + savedAddress + "]" : savedAddress) + ":" + port.text;
             nickname.text = TrialNetworkManager.SavedPlayerName;
 
@@ -89,7 +89,7 @@ namespace TomorinTrial
             MoveLobbyControl(nicknameLabel.rectTransform, network, 1010, 29, 266, 25);
             MoveLobbyControl((RectTransform)nickname.transform, network, 1010, 58, 266, 42);
             Place(nickname.textComponent.rectTransform, 12, 0, 242, 42);
-            if (nickname.transform.Find("Ink rule") is RectTransform nicknameRule) Place(nicknameRule, 0, 41, 266, 1);
+            if (nickname.transform.Find("InkRule") is RectTransform nicknameRule) Place(nicknameRule, 0, 41, 266, 1);
             addressLabel = InstallLobbyField(address, "IP:端口 / 房间码", 0, 80, 700);
             address.characterLimit = 260;
             portLabel = InstallLobbyField(port, "端口", 500, 80, 200);
@@ -131,7 +131,7 @@ namespace TomorinTrial
             directHostMode = LobbyButton(roomSetup, "IP开放", 384, 252, 340, 48);
             relayHostMode.onClick.AddListener(() => SelectHostConnection(true));
             directHostMode.onClick.AddListener(() => SelectHostConnection(false));
-            publicEndpoint = Field(roomSetup, "公网入口", 24, 422, 700, PlayerPrefs.GetString("Ink.PublicEndpoint", ""));
+            publicEndpoint = Field(roomSetup, "公网入口", 24, 422, 700, TrialSave.GetString("Ink.PublicEndpoint", ""));
             publicEndpointLabel = roomSetup.Find("公网入口").GetComponent<Text>();
             publicEndpoint.characterLimit = 260;
             WireLobbyField(publicEndpoint);
@@ -379,7 +379,7 @@ namespace TomorinTrial
         {
             MoveLobbyControl((RectTransform)field.transform, lobbyForm, x, y, width, 48);
             Place(field.textComponent.rectTransform, 13, 0, width - 26, 48);
-            if (field.transform.Find("Ink rule") is RectTransform rule) rule.sizeDelta = new Vector2(width, 1);
+            if (field.transform.Find("InkRule") is RectTransform rule) rule.sizeDelta = new Vector2(width, 1);
             WireLobbyField(field);
             return Label(lobbyForm, title, x, y - 30, width, 28, 17, Grey);
         }

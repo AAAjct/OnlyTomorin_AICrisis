@@ -9,6 +9,7 @@ using UnityEngine.Rendering.Universal;
 namespace TomorinTrial.Editor
 {
     // Compare rendering settings at an identical frozen camera and fixed 60 FPS cap.
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialGpuValidation
     {
         [Serializable] public sealed class Result

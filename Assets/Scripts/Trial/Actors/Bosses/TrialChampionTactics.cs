@@ -47,7 +47,7 @@ namespace TomorinTrial
             // Every move keeps its entire recovery and the next move's full warning.
             // Twins pass initiative to each other; long finishers always end the string.
             var partner=Partner();
-            if(duelDeflected || Phase<2 || Phase>phaseAnnounced || depth>=(Phase==3?2:1) || completed.beats>=5 ||
+            if(completed.shape==ChampionShape.HarborCurrent || duelDeflected || Phase<2 || Phase>phaseAnnounced || depth>=(Phase==3?2:1) || completed.beats>=5 ||
                ActiveHazards>12 || fighter.ResolveActive || partner && partner.Alive)return false;
             float distance=Planar(game.CombatTarget.transform.position-transform.position).magnitude;
             if(distance>(Kind==ChampionKind.Taffy?32:Kind==ChampionKind.YaYa?14:13))return false;

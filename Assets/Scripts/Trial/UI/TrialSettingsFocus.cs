@@ -4,16 +4,16 @@ using UnityEngine.UI;
 
 namespace TomorinTrial
 {
-    // Paint actual graphic colors: ColorTint multiplies the translucent paper tint,
-    // which otherwise makes keyboard/controller selection almost invisible.
     public sealed class TrialSettingsFocus : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, ISelectHandler
     {
         Selectable control;
         TrialSettingsPanel panel;
         Image background;
-        Outline outline;
+        InkFocusOutline outline;
         Color idle;
-        bool hover;
+        bool hover, wasFocused;
+        internal AudioSource PanelSound { get; set; }
+        Graphic handle;
         internal bool CoolFocus { get; set; }
 
         void Awake()
@@ -21,20 +21,26 @@ namespace TomorinTrial
             control=GetComponent<Selectable>();background=GetComponent<Image>();idle=background.color;
             panel=GetComponentInParent<TrialSettingsPanel>();
             control.transition=Selectable.Transition.None;
-            outline=gameObject.AddComponent<Outline>();outline.effectColor=new Color(.61f,.18f,.13f,1);
+            if(control is Slider slider){handle=slider.targetGraphic;return;}
+            outline=gameObject.AddComponent<InkFocusOutline>();
             outline.effectDistance=new Vector2(2,-2);outline.useGraphicAlpha=false;outline.enabled=false;
         }
         void LateUpdate()
         {
             bool usable=control.IsInteractable();
             bool selected=EventSystem.current && EventSystem.current.currentSelectedGameObject==gameObject;
-            bool focused=usable && (panel && panel.PointerFocus?hover:selected);
-            background.color=!usable?new Color(.15f,.14f,.12f,.035f):focused?
-                (CoolFocus?new Color(.77f,.88f,.96f):new Color(.94f,.78f,.48f,1)):idle;
-            outline.effectColor=CoolFocus?new Color(.08f,.36f,.68f):new Color(.61f,.18f,.13f);
+            bool pointer=panel ? panel.PointerFocus : !InkMainMenu.NavigationActive;
+            bool focused=usable && (pointer ? hover : selected);
+            if(focused && !wasFocused && PanelSound)PanelSound.PlayOneShot(PanelSound.clip,.48f*TrialPreferences.AudioLevel(0));
+            if(focused && !wasFocused && PanelSound && outline)outline.BeginSpread();
+            wasFocused=focused;
+            if(handle){handle.color=focused?Color.white:CyberMenu.Cyan;return;}
+            background.color=!usable?new Color(.15f,.14f,.12f,.035f):hover && pointer?
+                (CoolFocus?new Color(.77f,.88f,.96f):CyberMenu.Hover):idle;
+            outline.effectColor=CoolFocus?new Color(.08f,.36f,.68f):PanelSound?new Color32(157,12,34,255):CyberMenu.Cyan;
             outline.enabled=focused;
         }
-        void OnDisable(){hover=false;if(background)background.color=idle;if(outline)outline.enabled=false;}
+        void OnDisable(){hover=wasFocused=false;if(handle)handle.color=CyberMenu.Cyan;if(background)background.color=idle;if(outline)outline.enabled=false;}
         public void OnPointerEnter(PointerEventData e){hover=true;}
         public void OnPointerExit(PointerEventData e){hover=false;}
         public void OnSelect(BaseEventData e)

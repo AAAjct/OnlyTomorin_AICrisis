@@ -13,16 +13,29 @@ namespace TomorinTrial
         int nextTide;
         void InitializeTides()
         {
+            if(game.Level==TrialLevel.BigFish)
+            {
+                var shapes=Resources.Load<GameObject>("Trial/Models/TidalStrokes").transform;
+                foam=shapes.Find("Foam").GetComponent<MeshFilter>().sharedMesh;
+                jade=shapes.Find("Jade").GetComponent<MeshFilter>().sharedMesh;
+                strokes=new Material(Resources.Load<Shader>("Trial/TidalStrokes"));
+                lake=game.World.Root.GetComponentInChildren<TrialLake>();
+                strokes.SetTexture("_Normals",lake.GetComponent<MeshRenderer>().sharedMaterial.GetTexture("_Normals"));
+                UnityEngine.Rendering.Universal.UniversalAdditionalCameraData data=game.CameraRig.View.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                data.requiresColorTexture=true;
+                PrepareSpray();
+            }
             tideMaterial=new Material(Resources.Load<Material>("Trial/VFX/TideShell"));
             tideProperties=new MaterialPropertyBlock();
-            var crownMesh=Resources.Load<Mesh>("Trial/VFX/TideCrown");var pearlMesh=Resources.Load<Mesh>("Trial/VFX/TidePearl");
+            var crownMesh=foam?foam:Resources.Load<Mesh>("Trial/VFX/TideCrown");var pearlMesh=Resources.Load<Mesh>("Trial/VFX/TidePearl");
             for(int i=0;i<tides.Length;i++)
             {
                 var root=new GameObject("Pooled tidal detonation "+i).transform;root.SetParent(transform,false);
                 var crown=new GameObject("Breaking water crown",typeof(MeshFilter),typeof(MeshRenderer)).transform;crown.SetParent(root,false);
-                crown.GetComponent<MeshFilter>().sharedMesh=crownMesh;var cr=crown.GetComponent<MeshRenderer>();cr.sharedMaterial=tideMaterial;cr.shadowCastingMode=ShadowCastingMode.Off;
+                crown.GetComponent<MeshFilter>().sharedMesh=crownMesh;var cr=crown.GetComponent<MeshRenderer>();cr.sharedMaterial=strokes?strokes:tideMaterial;cr.shadowCastingMode=ShadowCastingMode.Off;
                 var pearl=new GameObject("Pressure dome",typeof(MeshFilter),typeof(MeshRenderer)).transform;pearl.SetParent(root,false);
                 pearl.GetComponent<MeshFilter>().sharedMesh=pearlMesh;var pr=pearl.GetComponent<MeshRenderer>();pr.sharedMaterial=tideMaterial;pr.shadowCastingMode=ShadowCastingMode.Off;
+                if(foam)pr.enabled=false;
                 tides[i]=new TideBurst{root=root,crown=crown,pearl=pearl,crownRenderer=cr,pearlRenderer=pr};root.gameObject.SetActive(false);
             }
         }
@@ -33,19 +46,25 @@ namespace TomorinTrial
         }
         void ShowSkillImpact(Vector3 point,Color tint)
         {
-            var burst=tides[nextTide++%tides.Length];burst.start=Time.unscaledTime;burst.tint=tint;
+            var burst=tides[nextTide++%tides.Length];burst.start=foam?Time.time:Time.unscaledTime;burst.tint=tint;
             burst.root.position=point+Vector3.up*.08f;burst.root.gameObject.SetActive(true);
-            Burst(point+Vector3.up*.3f,tint,50);Sound("tideImpact",point,Random.Range(.9f,1.06f));
+            if(foam)
+            {
+                lake.Ripple(point,1.55f);
+                Spray(point,105,7.4f);
+            }
+            else Burst(point+Vector3.up*.3f,tint,50);
+            Sound("tideImpact",point,Random.Range(.9f,1.06f));
         }
         void TickTides()
         {
             foreach(var burst in tides)
             {
                 if(burst==null || !burst.root.gameObject.activeSelf)continue;
-                float p=(Time.unscaledTime-burst.start)/.8f;
+                float p=((foam?Time.time:Time.unscaledTime)-burst.start)/.8f;
                 if(p>=1){burst.root.gameObject.SetActive(false);continue;}
                 float radius=Mathf.Lerp(.3f,3.4f,1-Mathf.Pow(1-p,3));
-                burst.crown.localScale=new Vector3(radius,(1-p)*1.6f,radius);
+                burst.crown.localScale=new Vector3(radius,foam?.22f+3.2f*Mathf.Sin(Mathf.PI*Mathf.Sqrt(p)):(1-p)*1.6f,radius);
                 burst.crown.localRotation=Quaternion.Euler(0,p*35,0);
                 burst.pearl.localScale=new Vector3(radius*1.8f,(1-p)*2,radius*1.8f);
                 var c=burst.tint;c.a=(1-p)*(1-p)*.75f;tideProperties.SetColor("_BaseColor",c);

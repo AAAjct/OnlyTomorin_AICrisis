@@ -17,23 +17,23 @@ namespace TomorinTrial
         float nextFootstep;
         void LoadCombatAudio()
         {
-            string[] keys={"swing","hit","impactHeavy","finish","parry","block","hurt","warning","dodge","heal","death","heavy","tideImpact","bubbleCast","bubblePop","tideCharge","heartbeat","footstep","charge","counter","landing"};
-            foreach(string key in keys)
+            // Load the bank once instead of resolving a Resources path for every variation.
+            var banks=new Dictionary<string,List<AudioClip>>();
+            foreach(var clip in Resources.LoadAll<AudioClip>("Trial/Audio"))
             {
-                LoadSoundBank(key,3);
+                string name=clip.name;
+                int suffix=name.LastIndexOf('_');
+                if(suffix<1 || !int.TryParse(name[(suffix+1)..],out _))continue;
+                string key=name[..suffix];
+                if(!banks.TryGetValue(key,out var clips))banks[key]=clips=new List<AudioClip>(4);
+                clips.Add(clip);
             }
-            foreach(string key in ComboAudioKeys)LoadSoundBank(key,4);
-        }
-        void LoadSoundBank(string key,int count)
-        {
-            var clips=new List<AudioClip>(count);
-            for(int i=0;i<count;i++)
+            foreach(var (key,clips) in banks)
             {
-                var clip=Resources.Load<AudioClip>("Trial/Audio/"+key+"_"+i);
-                if(clip)clips.Add(clip);
+                clips.Sort((a,b)=>string.CompareOrdinal(a.name,b.name));
+                combatVariants[key]=clips.ToArray();
+                sounds[key]=clips[0];
             }
-            if(clips.Count==0)return;
-            combatVariants[key]=clips.ToArray();sounds[key]=clips[0];soundBags.Remove(key);
         }
         AudioClip NextCombatClip(string key,AudioClip fallback)
         {
@@ -64,6 +64,7 @@ namespace TomorinTrial
                 4 or 9 or 16 or 17 or TrialPlayer.CrossDraw or TrialPlayer.RetreatDraw or TrialPlayer.FallingDraw or TrialPlayer.SheathTurn or TrialPlayer.RollFlash or TrialPlayer.SwordRecallCut=>"cutDraw",
                 10 or 15 or 18 or 23 or TrialPlayer.RisingBridge or TrialPlayer.LoftingDraw or TrialPlayer.ParryAscend or TrialPlayer.SwordRecallRise=>"cutRise",
                 12 or 21 or 24 or TrialPlayer.WheelFinish or TrialPlayer.StormWheel or TrialPlayer.GuardBloom or TrialPlayer.AirWheel or TrialPlayer.OrbitCut or TrialPlayer.SpiralSword=>"cutSpin",
+                TrialPlayer.EmberReturn=>"cutHeavy",
                 1 or 7 or 22 or TrialPlayer.FlowingSweep or TrialPlayer.LowReap or TrialPlayer.ParryMirror=>"cutSweep",
                 3 or TrialPlayer.AirBladeFirst or TrialPlayer.AirBladeSecond or TrialPlayer.AirBladeThird or TrialPlayer.AirStep or TrialPlayer.AirCross or TrialPlayer.AirFan or TrialPlayer.WallRebound or TrialPlayer.LowVault or TrialPlayer.VaultSweep or TrialPlayer.CloudRake or TrialPlayer.AerialCascade=>"cutAir",
                 _=>heavy?"cutHeavy":"cutLight"

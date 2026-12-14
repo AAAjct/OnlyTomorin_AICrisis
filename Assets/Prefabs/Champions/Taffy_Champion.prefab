@@ -1037,7 +1037,6 @@ MonoBehaviour:
   leftFootRotation: {x: 0, y: 0, z: 0, w: 1}
   rightFootRotation: {x: 0, y: 0, z: 0, w: 1}
   strideCycle: 1.6381979
-  weaponMaterial: {fileID: 2100000, guid: aab7a52e8c36bd744b3978141932b493, type: 2}
   sole: 0.103814945
 --- !u!1 &1102975427755780719
 GameObject:

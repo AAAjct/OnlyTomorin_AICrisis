@@ -153,14 +153,11 @@ namespace TomorinTrial
                 Vector3 offset=Vector3.ProjectOnPlane(LockTarget.transform.position-origin,Vector3.up);
                 distance=Mathf.Min(distance,offset.magnitude*2);
             }
-            // Sweep against the world only, allowing the blink to cross fighters.
-            if(distance>0 && Physics.CapsuleCast(origin+Vector3.up*(motor.radius+.05f),origin+Vector3.up*(motor.height-motor.radius),
-                motor.radius,forward,out var wall,distance,1,QueryTriggerInteraction.Ignore))
-                distance=Mathf.Max(0,wall.distance-.05f);
-            if(distance>0)
+            Vector3 destination=ClipWorldBlink(origin+forward*distance);
+            if((destination-origin).sqrMagnitude>.000001f)
             {
                 game.Effects.Afterimage(this);
-                Teleport(origin+forward*distance);
+                Teleport(destination);
                 unchecked{mirrorBlink++;}
             }
 
@@ -248,8 +245,9 @@ namespace TomorinTrial
                 float radius=motor.radius+motor.skinWidth;
                 Vector3 bottom=destination+Vector3.up*(radius+.04f);
                 Vector3 top=destination+Vector3.up*(motor.height-radius);
-                if(Physics.CheckCapsule(bottom,top,radius,1,QueryTriggerInteraction.Ignore) ||
-                    Physics.Linecast(center+Vector3.up,destination+Vector3.up,1,QueryTriggerInteraction.Ignore))continue;
+                if(Physics.CheckCapsule(bottom,top,radius,TrialWorld.WorldCollisionMask,QueryTriggerInteraction.Ignore) ||
+                    Physics.Linecast(center+Vector3.up,destination+Vector3.up,TrialWorld.WorldCollisionMask,QueryTriggerInteraction.Ignore) ||
+                    (ClipWorldBlink(destination)-destination).sqrMagnitude>.000001f)continue;
 
                 unchecked{mirrorBlink++;}
                 Vector3 origin=transform.position;

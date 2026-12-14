@@ -18,7 +18,7 @@ namespace TomorinTrial.Editor
             Material("FrostIce","Universal Render Pipeline/Lit",new Color(.045f,.3f,.4f),0);
             var ice=AssetDatabase.LoadAssetAtPath<Material>(Root+"FrostIce.mat");
             ice.SetFloat("_Metallic",.45f);ice.SetFloat("_Smoothness",.8f);
-            ice.globalIlluminationFlags=MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            ice.globalIlluminationFlags=MaterialGlobalIlluminationFlags.RealtimeIndirectEmission;
             ice.SetColor("_EmissionColor",new Color(.08f,1.1f,1.6f));ice.EnableKeyword("_EMISSION");EditorUtility.SetDirty(ice);
             Save(Shell(),"TidePearl");Save(Crown(),"TideCrown");
             AssetDatabase.SaveAssets();

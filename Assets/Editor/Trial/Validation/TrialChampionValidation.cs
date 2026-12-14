@@ -9,6 +9,7 @@ using UnityEngine.SceneManagement;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialChampionValidation
     {
         static readonly List<string> results=new List<string>();
@@ -65,11 +66,15 @@ namespace TomorinTrial.Editor
             Write("ChampionAssetValidation.txt");Status="Asset validation passed: "+results.Count;
         }
         [MenuItem("Tools/Tomorin/Champions/Validate all five stages (Play Mode)")]
-        public static void Play()
+        public static void Play()=>Play(null,"Logs/Trial");
+
+        public static void Play(TrialLevel? stage,string outputDirectory)
         {
             if(!EditorApplication.isPlaying)throw new InvalidOperationException("Enter Play Mode first.");
             if(routine!=null)throw new InvalidOperationException("Validation already running");
-            results.Clear();failure=null;Status="Running five stages";Application.logMessageReceived+=OnLog;routine=Run();EditorApplication.update+=Step;
+            Directory.CreateDirectory(outputDirectory);
+            reportDirectory=outputDirectory;
+            results.Clear();failure=null;Status="Running champion stages";Application.logMessageReceived+=OnLog;routine=Run(stage);EditorApplication.update+=Step;
         }
         static void OnLog(string log,string trace,LogType type){if(type==LogType.Exception || type==LogType.Error)failure=log;}
         static void Step()
@@ -77,13 +82,16 @@ namespace TomorinTrial.Editor
             try{if(!EditorApplication.isPlaying)throw new Exception("Play Mode ended during validation");if(failure!=null)throw new Exception(failure);if(routine.MoveNext())return;Status="PASS "+results.Count(s=>s.StartsWith("PASS"))+" champion runtime checks";Finish();}
             catch(Exception ex){results.Add("FAIL "+ex);Status="FAIL "+ex.Message;Finish();Debug.LogError(Status);}
         }
-        static void Finish(){EditorApplication.update-=Step;Application.logMessageReceived-=OnLog;routine=null;Time.timeScale=1;Write("ChampionRuntimeValidation.txt");}
-        static void Write(string name){Directory.CreateDirectory("Logs/Trial");File.WriteAllText("Logs/Trial/"+name,DateTime.Now.ToString("s")+"\n"+string.Join("\n",results));}
-        static IEnumerator Run()
+        static string reportDirectory="Logs/Trial";
+        static void Finish(){EditorApplication.update-=Step;Application.logMessageReceived-=OnLog;routine=null;Time.timeScale=1;Write("ChampionRuntimeValidation.txt",reportDirectory);}
+        static void Write(string name,string directory="Logs/Trial"){Directory.CreateDirectory(directory);File.WriteAllText(Path.Combine(directory,name),DateTime.Now.ToString("s")+"\n"+string.Join("\n",results));}
+        static IEnumerator Run(TrialLevel? targetLevel)
         {
             for(int stage=0;stage<5;stage++)
             {
-                TrialLevel level=(TrialLevel)((int)TrialLevel.Twins+stage);Status="Testing "+level;
+                TrialLevel level=(TrialLevel)((int)TrialLevel.Twins+stage);
+                if(targetLevel.HasValue && targetLevel.Value!=level)continue;
+                Status="Testing "+level;
                 var load=SceneManager.LoadSceneAsync(TrialChampionCatalog.Scene(level));while(!load.isDone)yield return null;
                 var game=UnityEngine.Object.FindAnyObjectByType<TrialGame>();while(!game || !game.Ready){yield return null;game=UnityEngine.Object.FindAnyObjectByType<TrialGame>();}
                 Check(game.Level==level && game.IsChampionStage && game.GateOpen,level+" initializes intended open boss stage");
@@ -100,10 +108,10 @@ namespace TomorinTrial.Editor
                         Check(enemy.GetComponentsInChildren<Renderer>(true).All(r=>r.sharedMaterials.All(m=>m && m.shader && m.shader.isSupported && m.shader.name!="Standard")),enemy.DisplayName+" model, weapons and skill lines have compatible materials");
                         if(enemy.Champion.Kind==ChampionKind.Taffy)
                         {
-                            enemy.Champion.Rig.Pose(-1,0,0,false,0);
-                            var gun=enemy.Champion.Rig.GetComponentsInChildren<Transform>().First(t=>t.name=="塔菲 · M4 imported weapon");
-                            Check(Vector3.Dot(-gun.forward,enemy.transform.forward)>.99f,"Taffy imported -Z muzzle points along actual forward projectile direction");
-                            Check(gun.GetComponentsInChildren<Renderer>().All(r=>r.sharedMaterial.GetTexture("_BaseMap")),"Taffy gun preserves its original atlas texture");
+                            var bracer=enemy.Champion.Rig.WeaponRoot;
+                            Check(bracer && bracer.Find("Pulse core"),"Taffy creates a pulse bracer without an imported weapon");
+                            Check(bracer.GetComponentsInChildren<Collider>().All(c=>!c.enabled),"Taffy bracer does not obstruct movement");
+                            VerifyHarborCurrent(game,enemy);
                         }
                         Check(enemy.MaxHealth==TrialChampionCatalog.Health(enemy.Champion.Kind),enemy.DisplayName+" intended health baseline");
                         for(int move=0;move<TrialChampionCatalog.SkillCount;move++)
@@ -159,8 +167,12 @@ namespace TomorinTrial.Editor
                         }
                         if(mine>=0)
                         {
-                            Prepare(game,enemy);enemy.Champion.BeginMove(mine);enemy.Champion.Tick(enemy.Champion.Move.windup+.01f);Vector3 mark=enemy.Champion.Aim;int active=enemy.Champion.ActiveHazards;
-                            enemy.Champion.CutHazards(mark-Vector3.forward,Vector3.forward,3,true);Check(active>0 && enemy.Champion.ActiveHazards==0,enemy.DisplayName+" deployed traps can be cut before detonation");
+                            Prepare(game,enemy);var brain=enemy.Champion;
+                            brain.BeginMove(mine);brain.Tick(brain.Move.windup+.01f);
+                            var traps=brain.CaptureNetwork().hazards;
+                            if(brain.Kind==ChampionKind.Taffy)Check(traps.Length==5,"Taffy deploys five line coils");
+                            foreach(var trap in traps)brain.CutHazards(trap.position-Vector3.forward,Vector3.forward,3,true);
+                            Check(traps.Length>0 && brain.ActiveHazards==0,enemy.DisplayName+" deployed traps can be cut before detonation");
                         }
                     }
                     game.RestartTrial();if(game.Player.ChoosingBoon)game.Player.ChooseBoon(game.Player.OfferA);
@@ -173,14 +185,14 @@ namespace TomorinTrial.Editor
                     game.RestartTrial();if(game.Player.ChoosingBoon)game.Player.ChooseBoon(game.Player.OfferA);game.enabled=true;game.Input.enabled=true;
                     game.Player.Teleport(new Vector3(0,0,23));game.CameraRig.Snap();foreach(var e in game.Enemies){e.Tick(.001f);e.HoldCombat(30);}
                     yield return null;yield return null;
-                    TrialValidation.Capture("Logs/Trial/Champion_"+level+".png");
+                    TrialValidation.Capture(Path.Combine(reportDirectory,"Champion_"+level+".png"));
                     // Measure the actual rendered scene after warm-up, not the import/generation spike.
                     int frames=0;double total=0;float until=Time.realtimeSinceStartup+1;
                     while(Time.realtimeSinceStartup<until){total+=Time.unscaledDeltaTime;frames++;yield return null;}
                     results.Add("MEASURE "+level+" rendered average="+(1000*total/Math.Max(1,frames)).ToString("F2")+"ms; active renderers="+UnityEngine.Object.FindObjectsByType<Renderer>().Count(r=>r.enabled&&r.gameObject.activeInHierarchy)+"; hazards="+game.Enemies.Sum(e=>e.Champion.ActiveHazards));
                     if(level==TrialLevel.Taffy)
                     {
-                        game.enabled=false;var gunner=game.Enemies[0];Prepare(game,gunner);gunner.Champion.BeginMove(7);game.Player.Teleport(new Vector3(0,0,7));
+                        game.enabled=false;var gunner=game.Enemies[0];Prepare(game,gunner);gunner.Champion.BeginMove(5);game.Player.Teleport(new Vector3(0,0,7));
                         frames=0;total=0;int peak=0;until=Time.realtimeSinceStartup+2;
                         while(Time.realtimeSinceStartup<until)
                         {
@@ -193,6 +205,46 @@ namespace TomorinTrial.Editor
                 }
                 finally{if(controls)UnityEngine.Object.Destroy(controls.gameObject);}
             }
+        }
+        static void VerifyHarborCurrent(TrialGame game,TrialEnemy enemy)
+        {
+            Prepare(game,enemy);
+            var brain=enemy.Champion;
+            var center=new Vector3(0,0,24);
+            var left=new Vector3(-9,0,24);
+            var right=new Vector3(9,0,24);
+            typeof(TrialFighter).GetProperty("Health").SetValue(enemy,enemy.MaxHealth*.6f);
+            brain.Tick(.5f);brain.Tick(.5f);
+            Check(brain.Phase==2 && brain.MoveIndex==4,"Taffy opens phase two with the two-beat lane attack");
+            Check(!brain.Contains(center) && brain.Contains(left) && brain.Contains(right),"Taffy first warning leaves the central lane safe");
+            game.Player.Teleport(center);
+            float health=game.Player.Health;
+            brain.Tick(brain.Move.windup+.01f);
+            Check(game.Player.Health==health && brain.Contains(center) && !brain.Contains(left) && !brain.Contains(right),"Taffy first beat spares the center then swaps lanes");
+            var snapshot=brain.CaptureNetwork();
+            brain.CancelAttack(true);brain.ApplyNetwork(snapshot,0);
+            Check(brain.Contains(center) && !brain.Contains(left),"Taffy replicated beat restores the same danger lanes");
+            brain.Tick(brain.Move.interval);
+            Check(game.Player.Health<health && brain.Recovering,"Taffy second beat damages the center before entering recovery");
+            brain.Tick(.8f);
+            Check(brain.Recovering && brain.SkillName.Contains("过热"),"Taffy leaves an exposed overheat window");
+
+            Prepare(game,enemy);
+            typeof(TrialFighter).GetProperty("Health").SetValue(enemy,enemy.MaxHealth*.25f);
+            brain.Tick(.5f);brain.Tick(.5f);
+            Check(brain.Phase==3 && brain.MoveIndex==7 && brain.Move.beats==4,"Taffy opens phase three with four alternating beats");
+            health=game.Player.Health;
+            for(int i=0;i<brain.Move.beats;i++)
+            {
+                game.Player.Teleport(i%2==0?center:left);
+                brain.Tick(i==0?brain.Move.windup+.01f:brain.Move.interval);
+            }
+            Check(game.Player.Health==health && brain.Recovering,"Taffy four-beat overdrive can be avoided by swapping lanes");
+            enemy.ReceiveHit(game.Player,enemy.MaxHealth,0,true);
+            Check(!enemy.Alive && game.Mode==TrialMode.Victory && !brain.Attacking,"Taffy defeat clears the attack and completes the stage");
+            game.RestartTrial();
+            if(game.Player.ChoosingBoon)game.Player.ChooseBoon(game.Player.OfferA);
+            Check(enemy.Alive && brain.Phase==1 && brain.ActiveHazards==0,"Taffy retry resets health, phase and hazards after victory");
         }
         static void Prepare(TrialGame game,TrialEnemy enemy)
         {

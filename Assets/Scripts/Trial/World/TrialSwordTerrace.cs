@@ -10,8 +10,10 @@ namespace TomorinTrial
         public static readonly Vector3 TerraceBossSpawn=new(0,0,27.2f);
         public const float TerraceEntryZ=19;
         const float TerraceRadius=13;
-        bool swordTerrace;
-        Material terraceLights;
+        const int ArenaBoundaryLayer=6;
+        internal const int WorldCollisionMask=1|(1<<ArenaBoundaryLayer);
+        [SerializeField] bool swordTerrace;
+        [SerializeField] Material terraceLights;
         static readonly Color TerraceIdleLight=new(.90f,.22f,.075f);
         static readonly Color TerracePhaseLight=new(1.60f,.32f,.24f);
 
@@ -22,7 +24,7 @@ namespace TomorinTrial
         {
             if(swordTerrace)return TerraceWallDistance(position);
             Vector3 offset=position-TerraceCenter;
-            return ChampionArenaHalfExtent-ChampionArenaWallThickness*.5f-Mathf.Max(Mathf.Abs(offset.x),Mathf.Abs(offset.z));
+            return Mathf.Min(championArenaHalfWidth-Mathf.Abs(offset.x),ChampionArenaHalfExtent-Mathf.Abs(offset.z))-ChampionArenaWallThickness*.5f;
         }
 
         // The rectangular arena uses its physical walls and the fighter's CharacterController.
@@ -65,7 +67,6 @@ namespace TomorinTrial
             floor.GetComponent<Renderer>().enabled=false;
             Part("Terrace · continuous circular deck",PrimitiveType.Cylinder,Root,TerraceCenter+Vector3.down*.345f,new Vector3(26.7f,.34f,26.7f),dark);
             BuildTerracePaving(stone,patch,stripe);
-            TerraceLine(ShrinePosition+Vector3.up*.012f,.48f,.032f,rose);
 
             const int count=64;
             const float railRadius=13.18f;
@@ -82,7 +83,7 @@ namespace TomorinTrial
                 // This upper extension keeps jump attacks in the arena without blocking the camera.
                 var above=new GameObject("Terrace · perimeter jump limit");
                 above.transform.SetParent(wall,false);
-                above.layer=2;
+                above.layer=ArenaBoundaryLayer;
                 var collider=above.AddComponent<BoxCollider>();
                 collider.center=new Vector3(0,7.9f,0);
                 collider.size=new Vector3(1,15,1);
@@ -115,41 +116,23 @@ namespace TomorinTrial
         void BuildTerraceCourtyard(Material stone,Material slate)
         {
             Box("Terrace · precinct foundation",new Vector3(0,-.60f,26),new Vector3(56,.38f,54),slate,false);
-            Temple(new Vector3(0,-.42f,45),16,7);
-            Temple(new Vector3(-19,-.42f,34),10,5.2f);
-            Temple(new Vector3(19,-.42f,34),10,5.2f);
-            Temple(new Vector3(-18,-.42f,17),9,4.5f);
-            Temple(new Vector3(18,-.42f,17),9,4.5f);
+            var court=Object.Instantiate(Resources.Load<GameObject>("Trial/Models/BellCourt"),Root);
+            court.transform.localPosition=TerraceCenter;
+            court.transform.localRotation=Quaternion.Euler(0,180,0);
+            var bronze=Material("Terrace · aged bell bronze",new Color(.44f,.31f,.15f),.65f,.4f);
+            var lacquer=Material("Terrace · cinnabar lacquer",new Color(.47f,.16f,.095f),.11f,.39f);
+            foreach(var renderer in court.GetComponentsInChildren<MeshRenderer>())
+                renderer.sharedMaterial=renderer.name switch
+                {
+                    "Stone"=>stone, "Cedar"=>lacquer, "Roof"=>slate, "Paper"=>terraceLights,
+                    "Bronze" or "Inlay"=>bronze, "Silk"=>Crimson, _=>stone
+                };
             for(int i=0;i<7;i++)
             {
                 float x=(i-3)*13;
-                MeshPart("Distant ink peaks",cragMesh,new Vector3(x,-2,65+i%3*6),
-                    new Vector3(16+i%3*3,16+(i*7%5)*3,15),slate);
+                MeshPart("Distant ink peaks",cragMesh,new Vector3(x,-4,78+i%3*6),
+                    new Vector3(16+i%3*3,8+(i*7%5)*2,15),slate);
             }
-
-            // The gate sits behind the opening line. Its columns leave the central approach clear.
-            var gate=new Vector3(0,0,17.1f);
-            Roof(gate+Vector3.up*4.65f,9,3.2f,1.25f);
-            Box("Terrace · gate crossbeam",gate+Vector3.up*4.33f,new Vector3(8.4f,.40f,.64f),DarkWood,false);
-            for(int side=-1;side<=1;side+=2)
-            {
-                Vector3 post=gate+Vector3.right*(side*3.9f);
-                Part("Terrace · cedar gate column",PrimitiveType.Cylinder,Root,post+Vector3.up*2.21f,
-                    new Vector3(.44f,2.14f,.44f),DarkWood);
-                Box("Terrace · column foot",post+Vector3.up*.19f,new Vector3(.78f,.38f,.78f),stone,false);
-                TerraceLantern(gate+new Vector3(side*2.65f,4.32f,-.1f));
-                TerraceLantern(new Vector3(side*5.8f,4.90f,42.8f));
-                Tree(new Vector3(side*15.5f,-.38f,22),1.25f);
-                Tree(new Vector3(side*11.8f,-.38f,40.5f),1.05f);
-            }
-        }
-
-        void TerraceLantern(Vector3 beam)
-        {
-            Box("Terrace · lantern hanger",beam+Vector3.down*.22f,new Vector3(.045f,.44f,.045f),DarkWood,false);
-            Part("Terrace · hanging lantern",PrimitiveType.Sphere,Root,beam+Vector3.down*.68f,
-                new Vector3(.56f,.52f,.56f),terraceLights);
-            Box("Terrace · lantern tassel",beam+Vector3.down*1.02f,new Vector3(.075f,.25f,.075f),Crimson,false);
         }
 
         void BuildTerracePaving(Material stone,Material patch,Material coping)

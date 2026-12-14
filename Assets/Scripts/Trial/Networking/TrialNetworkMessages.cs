@@ -5,7 +5,8 @@ namespace TomorinTrial
 {
     public enum TrialLevel : byte { BigFish, Arena, Twins, Anon, Taffy, Penguin, YaYa, Remnant, Endless, BossRush }
     public enum TrialDifficulty : byte { Normal, Easy, Hard }
-    public static class TrialDifficultySettings
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    public static partial class TrialDifficultySettings
     {
         public static TrialDifficulty Solo { get; set; } = TrialDifficulty.Normal;
         public static string Label(TrialDifficulty difficulty)=>difficulty==TrialDifficulty.Easy?"简单":difficulty==TrialDifficulty.Hard?"困难":"正常";
@@ -68,7 +69,7 @@ namespace TomorinTrial
         public float comboGrace,weaveGrace,guardComboDelay,orbitSwordTime;
         public Vector3 orbitSwordPosition,swordReturnOrigin;
         public bool comboHeavy,weaveHeavy;
-        public byte weaveFrom;
+        public byte weaveFrom,directionalArt;
         public byte action, combo, flasks;
         public bool guard, awake,dragonLanded,headSevered,spellExecuted;
     }

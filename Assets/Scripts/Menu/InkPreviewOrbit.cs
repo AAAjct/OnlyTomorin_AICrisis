@@ -13,7 +13,7 @@ namespace TomorinTrial
         Transform actor;
         Canvas canvas;
         float yaw = 11.5f;
-        float pitch = 4;
+        float pitch = 9;
         float size = DefaultSize;
 
         public void Configure(Camera camera, Transform target)
@@ -29,7 +29,7 @@ namespace TomorinTrial
             if (eventData.button != PointerEventData.InputButton.Left) return;
             Vector2 delta = eventData.delta / canvas.scaleFactor;
             yaw = Mathf.Repeat(yaw + delta.x * .3f, 360);
-            pitch = Mathf.Clamp(pitch - delta.y * .3f, -30, 50);
+            pitch = Mathf.Clamp(pitch - delta.y * .3f, -6, 50);
             UpdateView();
         }
 
@@ -46,10 +46,10 @@ namespace TomorinTrial
         {
             float closeup = Mathf.InverseLerp(DefaultSize, MinSize, size);
             Vector3 pivot = actor.position + Vector3.up * Mathf.Lerp(.91f, 1.26f, closeup);
-            Vector3 offset = Quaternion.Euler(-pitch, yaw, 0) * (Vector3.forward * 4.8f);
+            Vector3 offset = Quaternion.Euler(-pitch, yaw, 0) * (Vector3.forward * (size * 3.5f));
             view.transform.position = pivot + offset;
             view.transform.LookAt(pivot);
-            view.orthographicSize = size;
+            view.fieldOfView = 2 * Mathf.Atan(1f / 3.5f) * Mathf.Rad2Deg;
         }
     }
 }

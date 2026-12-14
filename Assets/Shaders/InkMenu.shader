@@ -5,7 +5,7 @@ Shader "Tomorin/Ink Menu"
         _MainTex("Artwork",2D)="white"{}
         _Color("Tint",Color)=(1,1,1,1)
         _Motion("Motion",Float)=1
-        _Pointer("Pointer",Vector)=(0,0,0,0)
+        _Lettering("Lettering",Float)=0
     }
     SubShader
     {
@@ -19,17 +19,23 @@ Shader "Tomorin/Ink Menu"
             #include "UnityCG.cginc"
             struct appdata {float4 vertex:POSITION;float2 uv:TEXCOORD0;float4 color:COLOR;};
             struct v2f {float4 vertex:SV_POSITION;float2 uv:TEXCOORD0;float4 color:COLOR;};
-            sampler2D _MainTex;float4 _Color,_Pointer;float _Motion;
+            sampler2D _MainTex;float4 _Color;float _Motion,_Lettering;
             v2f vert(appdata v){v2f o;o.vertex=UnityObjectToClipPos(v.vertex);o.uv=v.uv;o.color=v.color*_Color;return o;}
             float4 frag(v2f i):SV_Target
             {
                 float t=_Time.y*_Motion;
-                float mask=smoothstep(.4,.85,i.uv.x);
                 float2 uv=i.uv;
-                // Keep the painted background fixed; only the mist changes over time.
-                float4 col=tex2D(_MainTex,saturate(uv))*i.color;
-                float mist=pow(saturate(sin(uv.x*8+uv.y*5+t*.12)*.5+.5),5)*mask*(1-smoothstep(.1,.65,uv.y));
-                col.rgb=lerp(col.rgb,float3(.94,.92,.87),mist*.075*_Motion);
+                float4 col=tex2D(_MainTex,uv)*i.color;
+                if(_Lettering>.5)
+                {
+                    col.a*=1-smoothstep(.05,.94,col.r);
+                    col.rgb=lerp(float3(.92,.65,.31),float3(1,.98,.9),smoothstep(.08,.38,uv.y));
+                    return col;
+                }
+                float band=saturate(sin(uv.x*16+uv.y*28+t*.24)*.5+.5);
+                float haze=band*band*smoothstep(.06,.34,uv.y)*(1-smoothstep(.36,.68,uv.y));
+                col.rgb+=float3(.012,.017,.019)*haze*_Motion;
+                col.rgb*=lerp(.44,1,smoothstep(.10,.48,uv.x));
                 return col;
             }
             ENDHLSL

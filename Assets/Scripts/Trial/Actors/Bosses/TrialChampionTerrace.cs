@@ -1,11 +1,12 @@
+using DG.Tweening;
 using UnityEngine;
 
 namespace TomorinTrial
 {
     public sealed partial class TrialChampion
     {
-        internal enum TerraceCut { Dash, Pair, Return, Delay, Side, Brace, Riposte, Chase, Sweep, Charge, Downbeat, FinalThrust, Wheel }
-        enum TerraceOutcome { Miss, Evaded, Hit, Blocked, Deflected }
+        internal enum TerraceCut { Dash, Pair, Return, Delay, Side, Brace, Riposte, Chase, Sweep, Charge, Downbeat, FinalThrust, Wheel, StepReturn }
+        enum TerraceOutcome { Miss, Evaded, Hit, Blocked, Deflected, DeflectOpening }
 
         readonly struct TerraceAttack
         {
@@ -34,7 +35,8 @@ namespace TomorinTrial
             new("折刃蓄斩","重击或两轻可截断 / 沉肩后防御",.86f,.14f,1.05f,.62f,2.7f,115,1.1f,24,.38f),
             new("双落点 · 竖斩","读双点脚步 / 侧闪",.46f,.11f,.85f,.24f,2.4f,65,.45f,13),
             new("双落点 · 平刺","收肘后侧闪 / 拼刀",.45f,.30f,1.05f,.18f,2.5f,0,.85f,19,.35f,.55f),
-            new("掠身回旋","读低身跨步 / 拼刀或退开",.53f,.19f,.84f,.25f,2.65f,155,1.7f,17,.28f)
+            new("掠身回旋","读低身跨步 / 拼刀或退开",.53f,.19f,.84f,.25f,2.65f,155,1.7f,17,.28f),
+            new("让步回刀","看退步收剑 / 弹反或锁向后横移",.70f,.13f,.95f,.40f,2.35f,70,1.45f,20,.30f)
         };
 
         public bool TerraceDuel=>Kind==ChampionKind.Anon && game;
@@ -42,12 +44,18 @@ namespace TomorinTrial
         public bool TerraceChangingPhase=>TerraceDuel && phaseAge>0;
         internal float TerraceSideDirection=>terraceSideSign?1:-1;
         internal int TerraceClashCount=>terraceStreak;
+        internal bool TerraceDeflectOpening=>TerraceDuel && Recovering && terraceOutcome==TerraceOutcome.DeflectOpening;
+        internal bool TerraceHeavyWhiff=>TerraceDuel && Recovering && Cut==TerraceCut.Charge && terraceOutcome<=TerraceOutcome.Evaded;
+        internal float TerraceBladeRecoil=>TerraceDeflectOpening
+            ?1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.14f,terraceRecovery,Age-TerraceEnd))
+            :Attacking && terraceOutcome==TerraceOutcome.Deflected?.38f:0;
         public float TerracePhaseProgress=>Mathf.Clamp01(phaseAge/2.10f);
         internal bool TerraceActive=>TerraceDuel && Attacking && Age>=terraceWindup && Age<TerraceEnd && Cut!=TerraceCut.Brace;
         internal float TerraceHurtTime=>TerraceMove.Hurt;
         internal bool TerraceDrivingThrust=>TerraceActive && (Cut==TerraceCut.Chase || Cut==TerraceCut.FinalThrust);
-        internal bool TerraceCanFlinch=>!Attacking || Recovering || WindingUp && Age<TerraceMove.Lock && Cut!=TerraceCut.Brace;
+        internal bool TerraceCanFlinch=>!TerraceChangingPhase && (!Attacking || Recovering || WindingUp && Age<TerraceMove.Lock && Cut!=TerraceCut.Brace);
         internal float TerraceGuardCost=>Move.damage>=18?.24f:.18f;
+        bool TerracePhaseReady=>Phase==1 && fighter.Health<=fighter.MaxHealth*.55f;
         TerraceAttack TerraceMove=>terraceAttacks[Mathf.Clamp(MoveIndex,0,terraceAttacks.Length-1)];
         TerraceCut Cut=>(TerraceCut)MoveIndex;
         float TerraceEnd=>terraceWindup+TerraceMove.Active;
@@ -105,7 +113,8 @@ namespace TomorinTrial
             Vector3 delta=Planar(target.transform.position-transform.position);
             float distance=delta.magnitude;
             ObserveTerrace(target,delta,dt);
-            if(terraceClock-terracePressureAt>3)fighter.DecayTerracePosture(10*dt);
+            if(!TerracePhaseReady && terraceClock-terracePressureAt>3)
+                fighter.DecayTerracePosture(Mathf.Lerp(2.5f,10f,fighter.Health/fighter.MaxHealth)*dt);
             if(Attacking){TickTerraceCut(dt,delta);return;}
             if(terraceRound==0 && distance<=8.5f)
             {
@@ -113,7 +122,7 @@ namespace TomorinTrial
                 return;
             }
 
-            if(Phase==1 && fighter.Health<=fighter.MaxHealth*.5f)
+            if(TerracePhaseReady)
             {
                 if(phaseAge==0)
                 {
@@ -123,9 +132,9 @@ namespace TomorinTrial
                 fighter.BossMotion(0);
                 float before=phaseAge;
                 phaseAge+=dt;
-                if((before<.45f && phaseAge>=.45f) || (before<.78f && phaseAge>=.78f))
-                    game.Effects.Sound("block",transform.position,.76f);
-                if(phaseAge>=2.10f){Phase=2;phaseAge=0;cooldown=.18f;}
+                if(before<.45f && phaseAge>=.45f || before<.78f && phaseAge>=.78f)
+                    game.Effects.Sound("terraceBell",transform.position,before<.45f?.85f:1.14f);
+                if(phaseAge>=2.10f){Phase=2;phaseAge=0;cooldown=.18f;terracePressureAt=terraceClock;}
                 return;
             }
 
@@ -198,7 +207,7 @@ namespace TomorinTrial
 
         void PlayTerraceTell()
         {
-            string cue=Cut==TerraceCut.Sweep?"heavy":Cut==TerraceCut.Brace || Cut==TerraceCut.Delay?"block":
+            string cue=Cut==TerraceCut.Downbeat?"terraceBell":Cut==TerraceCut.Sweep?"heavy":Cut==TerraceCut.Brace || Cut==TerraceCut.Delay || Cut==TerraceCut.StepReturn?"block":
                 Cut==TerraceCut.Charge?"charge":Cut==TerraceCut.Return?"swing":"warning";
             float pitch=Cut==TerraceCut.Delay?.65f:Cut==TerraceCut.Sweep?.72f:Cut==TerraceCut.Downbeat?1.40f:1;
             game.Effects.Sound(cue,transform.position,pitch);
@@ -208,6 +217,12 @@ namespace TomorinTrial
         {
             float before=Age;
             Age+=dt;
+            if(Cut==TerraceCut.StepReturn && before<.28f)
+            {
+                float retreat=Mathf.Clamp01(Age/.28f)-Mathf.Clamp01(before/.28f);
+                StepTerraceBody(-terraceInitialHeading*(retreat*.65f),dt);
+                delta=Planar(terraceTarget.transform.position-transform.position);
+            }
             if(before<TerraceMove.Lock)
             {
                 float max=Cut==TerraceCut.Side?45:Cut==TerraceCut.FinalThrust?25:terraceOpener==MoveIndex?95:35;
@@ -236,7 +251,7 @@ namespace TomorinTrial
                 }
                 int cut=MoveIndex;
                 if(Age<TerraceEnd)ContactTerrace();
-                if(MoveIndex!=cut)return;
+                if(MoveIndex!=cut || !fighter.Alive)return;
                 if(TerraceDrivingThrust && !fighter.CombatFrozen)
                 {
                     if(terraceDriveTarget)
@@ -254,12 +269,18 @@ namespace TomorinTrial
                 if(terraceOutcome!=TerraceOutcome.Deflected)terraceStreak=0;
                 fighter.BossGuard(false);
                 if(TryTerraceFollowup())return;
+                if(terraceOutcome==TerraceOutcome.Deflected)
+                {
+                    terraceOutcome=TerraceOutcome.DeflectOpening;
+                    terraceRecovery=.62f;
+                    fighter.BossMotion(0);
+                }
             }
             if(Cut!=TerraceCut.Brace)
             {
                 float start=TerraceEnd+.055f, end=start+.25f;
                 float retreat=Mathf.InverseLerp(start,end,Age)-Mathf.InverseLerp(start,end,before);
-                float stepBack=Cut==TerraceCut.Wheel?1.12f:terraceOutcome==TerraceOutcome.Deflected?.48f:.28f;
+                float stepBack=TerraceDeflectOpening?.16f:TerraceHeavyWhiff || Cut==TerraceCut.StepReturn || terraceOutcome==TerraceOutcome.Evaded?0:Cut==TerraceCut.Wheel?1.12f:.28f;
                 StepTerraceBody(-heading*(retreat*stepBack),dt);
             }
             if(Age>=TerraceEnd+terraceRecovery)
@@ -301,7 +322,9 @@ namespace TomorinTrial
             float end=Cut==TerraceCut.Dash?.58f:Cut==TerraceCut.Chase?.57f:Cut==TerraceCut.FinalThrust
                 ?terraceWindup:terraceWindup+TerraceMove.Active*.50f;
             float progress=Mathf.InverseLerp(TerraceMove.Lock,end,Age);
-            float desired=terraceTravel*Mathf.SmoothStep(0,1,progress);
+            Ease ease=Cut==TerraceCut.Dash || Cut==TerraceCut.Chase?Ease.OutCubic:
+                Cut==TerraceCut.Delay || Cut==TerraceCut.Charge?Ease.InCubic:Ease.InOutSine;
+            float desired=DOVirtual.EasedValue(0,terraceTravel,progress,ease);
             StepTerraceBody(terraceStep*(desired-terraceTravelApplied),dt);
             terraceTravelApplied=desired;
             fighter.BossMotion(progress<1?1:0);
@@ -342,7 +365,8 @@ namespace TomorinTrial
                     Physics.Linecast(transform.position+Vector3.up,target.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))continue;
                 contacted.Add(target);
                 int cut=MoveIndex;
-                if(target==terraceTarget)terraceOutcome=TerraceOutcome.Evaded;
+                if(target==terraceTarget && target.Invulnerable && (target.Action==FighterAction.Dodge || target.RollThrustEvading))
+                    terraceOutcome=TerraceOutcome.Evaded;
                 bool landed=target.ReceiveHit(fighter,Move.damage*(target.MaxHealth/100),0,Move.Unblockable);
                 if(MoveIndex!=cut || fighter.Vulnerable)return;
                 if(landed && target==terraceTarget)
@@ -396,7 +420,8 @@ namespace TomorinTrial
                 terraceDriveTarget=null;
                 defender.ApplyCombatImpulse(heading*2.7f);
             }
-            AddTerracePosture(18,terraceStreak>=3);
+            bool accentedCut=Cut==TerraceCut.Delay || Cut==TerraceCut.FinalThrust;
+            AddTerracePosture(accentedCut?30:18,terraceStreak>=3);
         }
 
         internal void TerraceStrikeRecoil(Vector3 direction,bool heavy)
@@ -407,7 +432,7 @@ namespace TomorinTrial
 
         internal bool TerraceReceiveStrike(TrialFighter attacker,float posture)
         {
-            if(fighter.Vulnerable || !fighter.Alive || posture<=0)return false;
+            if(fighter.Vulnerable || !fighter.Alive || TerraceChangingPhase || posture<=0)return false;
             bool heavy=attacker && attacker.Action==FighterAction.Heavy;
             bool light=attacker && attacker.Action==FighterAction.Light;
             if(light && attacker==terraceObserved)
@@ -416,34 +441,43 @@ namespace TomorinTrial
                 terraceLastLight=terraceClock;
             }
             Vector3 away=attacker?Planar(attacker.transform.position-transform.position):Vector3.zero;
+            float angle=Vector3.Angle(heading,away);
             if(Attacking && Cut==TerraceCut.Brace && WindingUp)
             {
-                if(heavy)
+                if(heavy && away.sqrMagnitude<9 && angle<70)
                 {
-                    CancelAttack();
-                    fighter.BossBegin(FighterAction.Free,0);
+                    Age=TerraceEnd;
+                    terraceRecovery=.75f;
+                    terraceOutcome=TerraceOutcome.DeflectOpening;
+                    terraceTravel=terraceTravelApplied;
+                    fighter.BossGuard(false);
+                    AddTerracePosture(34);
+                    game.Effects.Sound("block",transform.position+Vector3.up,.72f);
+                    return true;
                 }
-                else if(light && Age>=.12f && away.sqrMagnitude<9 && Vector3.Angle(heading,away)<70)
+                if(light && Age>=.12f && away.sqrMagnitude<9 && angle<70)
                 {
                     if(attacker is TrialPlayer player)player.TerraceBladeBounced(away.normalized);
                     BeginTerraceCut(TerraceCut.Riposte,true);
                     Vector3 contact=transform.position+Vector3.up+away.normalized*.85f;
                     game.Effects.Burst(contact,new Color(1.8f,.93f,.30f),30);
                     game.Effects.Sound("block",contact,.88f);
+                    AddTerracePosture(5);
                     return true;
                 }
             }
-            if(light && TerraceLightPressure && attacker==terraceTarget && away.sqrMagnitude<7.84f &&
+            if(Phase==1 && light && TerraceLightPressure && attacker==terraceTarget && away.sqrMagnitude<7.84f &&
                 Attacking && (Cut==TerraceCut.Pair || Cut==TerraceCut.Return) && Age<TerraceMove.Lock &&
                 TerraceReady(TerraceCut.Brace))
                 BeginTerraceCut(TerraceCut.Brace,true);
             if(Attacking && Cut==TerraceCut.Charge && Age<.62f && (heavy || (light && ++terraceChargeHits>=2)))
             {
-                CancelAttack();
-                fighter.BossBegin(FighterAction.Stagger,.75f);
-                return false;
+                Age=TerraceEnd;
+                terraceTravel=terraceTravelApplied;
+                HideWarnings();
             }
-            AddTerracePosture(heavy?22:light?(TerraceActive || TerraceLightPressure?5:8):posture*.4f);
+            bool flank=Recovering && away.sqrMagnitude>.01f && angle>=50;
+            AddTerracePosture(heavy?(flank?42:Recovering?33:22):light?(TerraceActive || TerraceLightPressure?5:8):posture*.4f);
             return false;
         }
 

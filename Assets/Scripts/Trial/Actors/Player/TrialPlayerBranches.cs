@@ -17,12 +17,13 @@ namespace TomorinTrial
         public const int LoftingDraw=68,AerialCascade=69;
         public const int ParryMirror=70,ParryAscend=71,SwordRecallCut=72,SwordRecallRise=73;
         public const int SwordGuardReturn=74,MirrorPrismStrike=75;
+        public const int EmberReturn=76;
         public static bool IsMartialMove(int move)=>move>=HiltStrike && move<=LoftingDraw || move==ParryMirror || move==ParryAscend || move==SwordRecallCut || move==SwordRecallRise;
         public static bool IsBodyStrike(int move)=>move==HiltStrike || move==HeelTurn || move==ElbowBreak || move==ScissorKick;
         public static bool IsMartialAir(int move)=>move==SwordRecallRise || move==ParryAscend || move==LoftingDraw || move==LowVault || move==VaultSweep || move==ScissorKick || move==CloudRake;
         public static bool IsLowAirMove(int move)=>move==AerialCascade || IsMartialAir(move) || move==AirPierce || move>=AirStep && move<=WallRebound;
         public static bool IsExtendedMove(int move)=>move>=RollThrust && move<=ThreadPierce || move>=GatheredPierce && move<=GuardBloom;
-        const float ChainGrace=.55f;
+        const float ChainGrace=.32f;
         const float LandingSakuraGrace=.75f;
         bool LandingSakuraReady=>swordLanded && IsSwordLandingSource(Combo) && (Action==FighterAction.Light || Action==FighterAction.Heavy)
             || Action==FighterAction.Free && Time.time<chainUntil && IsSwordLandingSource(chainCount) && (IsDive(chainCount) || swordLanded);
@@ -35,10 +36,10 @@ namespace TomorinTrial
         bool repeatLight,repeatHeavy,blockHeldLight,blockHeldHeavy,preferHeldHeavy;
         void ReadHeldAttacks(TrialInput input)
         {
-            repeatLight=input.AttackHeld;repeatHeavy=input.HeavyHeld;
+            repeatLight=input.AttackHeld;repeatHeavy=!LightOnly && input.HeavyHeld;
             if(!repeatLight || input.Attack)blockHeldLight=false;
             if(!repeatHeavy || input.Heavy)blockHeldHeavy=false;
-            if(input.Heavy)preferHeldHeavy=true;
+            if(!LightOnly && input.Heavy)preferHeldHeavy=true;
             else if(input.Attack)preferHeldHeavy=false;
         }
         bool HeldAttack(bool heavy)
@@ -56,14 +57,14 @@ namespace TomorinTrial
                 attackInputAge+=dt;
                 bool attacking=Action==FighterAction.Light || Action==FighterAction.Heavy;
                 bool heavy=Action==FighterAction.Heavy,nextHeavy=attackInputs.Peek().heavy;
-                int followup=heavy?(nextHeavy?HeavyHeavyBranch(Combo):HeavyLightBranch(Combo)):(nextHeavy?LightHeavyBranch(Combo):NextLight(Combo));
+                int followup=heavy?(nextHeavy?HeavyHeavyBranch(Combo):HeavyLightBranch(Combo)):(nextHeavy?LightHeavyBranch(Combo):WeaponLightLink(Combo));
                 // A heavy-only extension must not expire a queued light that waits for recovery.
                 float link=followup<0?1:heavy?HeavyLinkProgress(Combo):LightLinkProgress(Combo);
                 float lease=attacking?Mathf.Max(InputBuffer,ActionDuration*link+.15f):InputBuffer;
                 if(attackInputAge>lease)ClearAttackInputs();
             }
             if(input.Attack)QueueAttack(false);
-            if(input.Heavy)QueueAttack(true);
+            if(!LightOnly && input.Heavy)QueueAttack(true);
         }
         void QueueAttack(bool heavy)
         {
@@ -102,62 +103,65 @@ namespace TomorinTrial
             if(suppressHeld)
             {
                 blockHeldLight=repeatLight;blockHeldHeavy=repeatHeavy;
-                weavePending=false;weaveUntil=0;
+                weavePending=false;weaveUntil=0;guardBuffered=false;
             }
         }
         // Routes have one purpose and a recovery boundary. -1 means finish the
         // current move; a queued press can start a fresh route after recovery.
+        int WeaponLightLink(int move)=>move==LowReap && animationRig.HasDualBlades?EmberReturn:NextLight(move);
         static int NextLight(int move)=>move switch
         {
-            0 or 12 or BlinkHorizontalSlash or MirrorPrismStrike=>1,1=>2,2=>WheelFinish,
-            RollThrust or 22 or GuardNeedle or GatheredPierce=>CrossDraw,
-            17=>RisingBridge,SakuraFollowup=>CrossDraw,
-            CrossDraw=>HiltStrike,HiltStrike=>HeelTurn,
-            ElbowBreak=>OrbitCut,OrbitCut=>SheathTurn,
-            GuardBloom=>ThreadPierce,StormWheel=>LowVault,
-            ParryTriple or BehindThrust or MoonChase=>ParryMirror,
-            ThunderDragon or SpiralSword or DodgeDragon=>MoonChase,
-            SwordRecallCut or SwordGuardReturn=>CrossDraw,SwordRecallRise=>VaultSweep,ParryMirror=>ParryAscend,ParryAscend=>VaultSweep,
-            FlowingSweep=>RisingBridge,RisingBridge=>WheelFinish,
-            RetreatDraw=>ThreadPierce,ThreadPierce=>WheelFinish,
-            LowReap=>DoubleFang,DoubleFang=>WheelFinish,
-            3=>AirBladeFirst,AirBladeFirst=>AirBladeSecond,AirBladeSecond=>AirBladeThird,AirBladeThird=>AirSandDive,
-            AirStep=>AirCross,AirCross=>AirWheel,AirWheel=>AirFan,
-            AirFan or AerialCascade=>AirSandDive,WallRebound=>AirFan,
-            LoftingDraw or LowVault or AirPierce=>VaultSweep,
-            VaultSweep=>ScissorKick,ScissorKick or CloudRake=>FallingDraw,
+            0 or 12 or BlinkHorizontalSlash or MirrorPrismStrike=>CrossDraw,
+            CrossDraw=>LowReap,LowReap=>DoubleFang,16=>ThreadPierce,
+            HiltStrike=>ElbowBreak,ElbowBreak=>SheathTurn,
+            GuardNeedle or RollThrust or ThreadPierce=>OrbitCut,
+            OrbitCut or FlowingSweep=>RetreatDraw,
+            RetreatDraw=>ThreadPierce,
+            RollFlash or RisingBridge=>HiltStrike,
+            SwordRecallCut or SwordGuardReturn or BehindThrust=>LowReap,
+            ParryTriple=>ParryMirror,ParryMirror=>SheathTurn,
+            SpiralSword or ThunderDragon or DodgeDragon=>MoonChase,
+            MoonChase or SakuraFollowup=>CrossDraw,
+            AirStep or LowVault or SwordRecallRise=>VaultSweep,
+            LoftingDraw or ParryAscend or WallRebound=>AirPierce,
+            CloudRake=>AirCross,VaultSweep=>AirWheel,AirWheel or AirPierce or AirCross=>FallingDraw,
+            AerialCascade or AirFan=>AirSandDive,
             _=>-1
         };
         static int LightHeavyBranch(int move)=>move switch
         {
-            0=>4,1=>5,2=>6,
-            // Grounded finishers can commit to sakura pursuit with one more heavy.
-            // Keep their light/recovery exits and the original L,L,H entry intact.
-            4=>5,
-            RollFlash or WheelFinish or 19=>SakuraFollowup,
-            RollThrust=>RollFlash,
-            CrossDraw or HeelTurn or GatheredPierce or ThreadPierce=>LoftingDraw,
-            HiltStrike=>ElbowBreak,ElbowBreak=>SheathTurn,OrbitCut=>FallingDraw,
-            GuardNeedle=>GuardBloom,GuardBloom=>LoftingDraw,
-            SwordRecallCut or SwordGuardReturn=>LoftingDraw,SwordRecallRise=>AerialCascade,StormWheel=>RetreatDraw,17=>SakuraFollowup,SakuraFollowup=>LoftingDraw,
-            ParryTriple=>SpiralSword,BehindThrust or SpiralSword or MoonChase=>ParryAscend,
-            ThunderDragon or DodgeDragon=>SpiralSword,ParryMirror=>SakuraFollowup,
-            FlowingSweep=>RisingBridge,RisingBridge=>6,
-            LowReap=>LoftingDraw,DoubleFang=>WheelFinish,
-            RetreatDraw=>6,
-            ParryAscend or LoftingDraw or LowVault or VaultSweep or ScissorKick or CloudRake or AirPierce=>AerialCascade,
-            AirStep or AirCross or AirWheel=>AerialCascade,
-            AirFan or WallRebound or AerialCascade or 3 or AirBladeFirst or AirBladeSecond or AirBladeThird=>20,
+            0=>15,HiltStrike or GuardNeedle=>LoftingDraw,
+            BlinkHorizontalSlash=>DodgeDragon,24=>SpiralSword,
+            CrossDraw=>18,AirPierce or VaultSweep=>FallingDraw,
+            LowReap or OrbitCut or RollFlash=>StormWheel,
+            DoubleFang or ThreadPierce or RisingBridge=>19,
+            RetreatDraw=>GatheredPierce,RollThrust=>ElbowBreak,16=>LoftingDraw,
+            FlowingSweep or ElbowBreak=>18,
+            SwordRecallCut or SwordGuardReturn=>RisingBridge,
+            ParryTriple or MoonChase=>SpiralSword,
+            ParryMirror or BehindThrust or SpiralSword=>ParryAscend,
+            ThunderDragon or DodgeDragon=>GuardBloom,
+            AirStep or LowVault or AirWheel or AirCross or CloudRake=>20,
+            ParryAscend or LoftingDraw or WallRebound or SwordRecallRise=>AerialCascade,
+            AerialCascade or AirFan=>AirSandDive,
             _=>-1
         };
-        static int HeavyLightBranch(int move)=>move==0 || move==18?CrossDraw:NextLight(move);
-        static int HeavyHeavyBranch(int move)=>move==0?18:move==18?19:LightHeavyBranch(move);
+        static int HeavyLightBranch(int move)=>move switch
+        {
+            0=>RetreatDraw,15=>16,18=>CrossDraw,GatheredPierce=>HiltStrike,
+            StormWheel=>SheathTurn,GuardBloom=>ThreadPierce,_=>NextLight(move)
+        };
+        static int HeavyHeavyBranch(int move)=>move switch
+        {
+            0=>GatheredPierce,GatheredPierce or 15 or 18=>19,StormWheel=>SpiralSword,
+            _=>LightHeavyBranch(move)
+        };
         public static bool IsComboEnd(bool heavy,int move)=>
             (heavy?HeavyLightBranch(move):NextLight(move))<0 && (heavy?HeavyHeavyBranch(move):LightHeavyBranch(move))<0;
-        static float HeavyLinkProgress(int move)=>move==ParryMirror?.76f:move==AerialCascade?.80f:move==FallingDraw?.72f:move==AirFan?.78f:move==DoubleFang?.74f:move==ParryTriple?.70f:move==6?.70f:move==DodgeDragon?.84f:move==ThunderDragon?.62f:move==SpiralSword?.55f:.66f;
+        static float HeavyLinkProgress(int move)=>move==0?.53f:move==GatheredPierce?.61f:move==18?.59f:move==19?.74f:move==ParryMirror?.76f:move==AerialCascade?.80f:move==FallingDraw?.72f:move==AirFan?.78f:move==DoubleFang?.74f:move==ParryTriple?.70f:move==6?.70f:move==DodgeDragon?.84f:move==ThunderDragon?.62f:move==SpiralSword?.55f:.66f;
         public static bool IsAirBlade(int move)=>move>=AirBladeFirst && move<=AirBladeThird;
         public static bool IsDive(int move)=>move==20 || move==AirSandDive;
         public static bool HasSwordContact(int move)=>move!=MirrorPrismStrike && move!=SwordGuardReturn && move!=AerialCascade && !IsBodyStrike(move) && move!=LowVault && move!=AirStep && move!=AirFan && move!=WallRebound && move!=DoubleFang && move!=3 && move!=6 && !IsAirBlade(move) && !IsDive(move) && move!=ParryTriple && move!=ThunderDragon && move!=SpiralSword && move!=DodgeDragon;
-        public bool IsFinishingCut=>Combo==WheelFinish || Combo==RollFlash || Combo==6 || Combo==14 || Combo==17 || Combo==19 || IsDive(Combo) || Combo==24;
+        public bool IsFinishingCut=>Combo==EmberReturn || Combo==WheelFinish || Combo==RollFlash || Combo==6 || Combo==14 || Combo==17 || Combo==19 || IsDive(Combo) || Combo==24;
     }
 }

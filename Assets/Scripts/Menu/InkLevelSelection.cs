@@ -1,65 +1,20 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
-using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace TomorinTrial
 {
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public sealed partial class InkMainMenu
     {
-        GameObject levelList;
-        Button courtyardRow;
-        TrialLevel soloLevel;
-        Button[] soloDifficulty, networkDifficulty;
-        Text soloDifficultyHint, networkDifficultyHint;
+        Button[] networkDifficulty;
+        Text networkDifficultyHint;
         RectTransform networkLevels;
         Button closeNetworkLevels;
         bool NetworkLevelsOpen => networkLevels && networkLevels.gameObject.activeSelf;
         List<(TrialLevel level, Button button, Text caption)> networkLevelRows;
         static readonly TrialDifficulty[] Difficulties = {TrialDifficulty.Easy, TrialDifficulty.Normal, TrialDifficulty.Hard};
-
-        void OpenLevelList()
-        {
-            if (!levelList)
-            {
-                var overlay = Panel("Solo level list", root, 0, 0, 1600, 900, new Color(.03f,.04f,.04f,.7f));
-                Stretch(overlay);
-                levelList = overlay.gameObject;
-                var card = Panel("Level list card", overlay, 0, 0, 900, 830, Paper);
-                card.anchorMin = card.anchorMax = card.pivot = new Vector2(.5f,.5f);
-                card.anchoredPosition = Vector2.zero;
-                TrialModalBackdrop.Bind(overlay, card, CloseLevelList);
-                Line(card, 0, 0, 3, 830, Red);
-                Label(card, "单人关卡", 32, 20, 820, 58, 32, Ink);
-                soloDifficulty = BuildDifficultyButtons(card, 24, 82, 155, difficulty =>
-                {
-                    TrialDifficultySettings.Solo = difficulty;
-                    RefreshDifficultyButtons(soloDifficulty, soloDifficultyHint, difficulty, true);
-                });
-                soloDifficultyHint = Label(card, "", 550, 82, 320, 48, 15, Grey);
-                var scroll = BuildLevelScroll(card, 24, 150, 852, 586);
-                var rows = BuildLevelRows(scroll, 828, false, level =>
-                {
-                    soloLevel = level;
-                    CloseLevelList();
-                    StartCoroutine(LoadSolo());
-                });
-                courtyardRow = rows[0].button;
-                var backButton = Button(card, "返回", 24, 766, 220, 48, "←");
-                backButton.onClick.AddListener(CloseLevelList);
-                for (int i = 0; i < rows.Count; i++)
-                    SetDirectionalNavigation(rows[i].button, up:i>0 ? rows[i-1].button : soloDifficulty[0],
-                        down:i+1<rows.Count ? rows[i+1].button : backButton);
-                WireDifficultyNavigation(soloDifficulty, backButton, courtyardRow);
-                SetDirectionalNavigation(backButton, up:rows[rows.Count-1].button, down:soloDifficulty[0]);
-            }
-            RefreshDifficultyButtons(soloDifficulty, soloDifficultyHint, TrialDifficultySettings.Solo, true);
-            levelList.SetActive(true);
-            levelList.transform.SetAsLastSibling();
-            courtyardRow.Select();
-        }
 
         void BuildNetworkLevels()
         {
@@ -78,7 +33,7 @@ namespace TomorinTrial
             });
             networkDifficultyHint = Label(card, "", 550, 82, 320, 48, 15, Grey);
             var scroll = BuildLevelScroll(card, 24, 150, 852, 586);
-            networkLevelRows = BuildLevelRows(scroll, 828, true, level =>
+            networkLevelRows = BuildLevelRows(scroll, 828, level =>
             {
                 manager.SelectLevel(level);
                 RefreshNetwork();
@@ -101,14 +56,14 @@ namespace TomorinTrial
             RefreshNetworkLevels();
             networkLevels.gameObject.SetActive(true);
             networkLevels.SetAsLastSibling();
-            networkLevelRows[0].button.Select();
+            ClearSelection();
         }
 
         void CloseNetworkLevels()
         {
             if (!NetworkLevelsOpen) return;
             networkLevels.gameObject.SetActive(false);
-            if (CanNavigate(changeLevel)) changeLevel.Select();
+            ClearSelection();
         }
 
         void RefreshNetworkLevels()
@@ -186,20 +141,11 @@ namespace TomorinTrial
         }
 
         List<(TrialLevel level, Button button, Text caption)> BuildLevelRows(ScrollRect scroll, int width,
-            bool multiplayerList, UnityAction<TrialLevel> select)
+            UnityAction<TrialLevel> select)
         {
             const int step = 106;
             var rows = new List<(TrialLevel level, Button button, Text caption)>();
-            if (multiplayerList) Add(TrialLevel.Arena, "玩家自由决斗 · 至少两人");
-            Add(TrialLevel.BigFish, "清理守卫，再迎战大肥鱼");
-            Add(TrialLevel.Twins, "双人近战 · 交替夹击");
-            Add(TrialLevel.Anon, "架剑格挡 · 侧闪反击");
-            Add(TrialLevel.Taffy, "实体弹道 · 掩体与换弹");
-            Add(TrialLevel.Penguin, "重锤锻击 · 扩散冰环");
-            Add(TrialLevel.YaYa, "长鞭距离战 · 内外安全区");
-            Add(TrialLevel.Remnant, "极限 Boss · 读指令 · 联机击杀成长");
-            Add(TrialLevel.Endless, "持续刷怪 · 每 5 波精英 · 经验升级 / 30 种词条三选一");
-            Add(TrialLevel.BossRush, "8 位 Boss 逐个挑战 · 初始 3 瓶药不补充 · 战后回满血量与耐力");
+            Add(TrialLevel.BigFish, "从木桥尽头跃入水域，迎战大肥鱼。");
             scroll.content.sizeDelta = new Vector2(0, rows.Count*step);
             return rows;
 
@@ -208,9 +154,11 @@ namespace TomorinTrial
                 var button = Button(scroll.content, TrialChampionCatalog.LevelName(level), 0, rows.Count*step, width, 98, "");
                 button.GetComponent<InkButtonMotion>().PreserveLayout = true;
                 var title = button.GetComponentInChildren<Text>();
-                Place(title.rectTransform, 28, 8, width-56, 34);
+                var number = Label(button.transform, (rows.Count+1).ToString("00"), 20, 26, 60, 40, 19, Red, TextAnchor.MiddleCenter);
+                number.fontStyle = FontStyle.Bold;
+                Place(title.rectTransform, 94, 8, width-122, 34);
                 title.fontSize = 24;
-                Label(button.transform, description, 28, 49, width-56, 40, 16, Grey);
+                Label(button.transform, description, 94, 49, width-122, 40, 16, Grey);
                 Line(button.transform, 28, 97, width-56, 1, new Color(.13f,.14f,.13f,.12f));
                 var rect = (RectTransform)button.transform;
                 TrialMenuLayout.StretchContents(rect);
@@ -220,25 +168,6 @@ namespace TomorinTrial
                 button.onClick.AddListener(() => select(level));
                 rows.Add((level, button, title));
             }
-        }
-
-        void CloseLevelList()
-        {
-            levelList.SetActive(false);
-            solo.Select();
-        }
-
-        bool UpdateLevelList()
-        {
-            if (!levelList || !levelList.activeSelf) return false;
-            if (Keyboard.current?.escapeKey.wasPressedThisFrame==true || Gamepad.current?.buttonEast.wasPressedThisFrame==true)
-                CloseLevelList();
-            else if (NavigationActive && EventSystem.current)
-            {
-                var selected = EventSystem.current.currentSelectedGameObject;
-                if (!selected || !selected.transform.IsChildOf(levelList.transform)) courtyardRow.Select();
-            }
-            return true;
         }
     }
 }

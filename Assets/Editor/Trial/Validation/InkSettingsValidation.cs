@@ -13,6 +13,7 @@ using UnityEngine.UI;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class InkSettingsValidation
     {
         public static string Status { get; private set; }="Not run";
@@ -42,19 +43,21 @@ namespace TomorinTrial.Editor
             keyboard=InputSystem.AddDevice<Keyboard>("Settings focus keyboard");pad=InputSystem.AddDevice<Gamepad>("Settings focus gamepad");
             mouse=InputSystem.AddDevice<Mouse>("Settings focus mouse");
             module.actionsAsset.devices=new InputDevice[]{keyboard,pad,mouse};
-            volume=AudioListener.volume;volumeSaved=PlayerPrefs.HasKey("Ink.Volume");timeScale=Time.timeScale;
+            volume=AudioListener.volume;volumeSaved=TrialSave.HasKey("Ink.Volume");timeScale=Time.timeScale;
             results.Clear();Status="Running";routine=Checks();next=0;EditorApplication.update+=Step;
         }
         static void Check(bool ok,string text){if(!ok)throw new Exception(text);results.Add(text);}
-        static bool Focused(Selectable control)=>control.GetComponent<Outline>().enabled && control.GetComponent<Image>().color.a>.99f;
+        static bool Focused(Selectable control)=>control is Slider slider
+            ? !slider.GetComponent<Outline>() && slider.targetGraphic.color==Color.white
+            : control.GetComponent<Outline>().enabled;
         static void Keys(params Key[] keys)=>InputSystem.QueueStateEvent(keyboard,new KeyboardState(keys));
         static IEnumerator Checks()
         {
             int frame=Time.frameCount;
             var menuAtStart=UnityEngine.Object.FindAnyObjectByType<InkMainMenu>();
             var menuButtons=menuAtStart.GetComponentsInChildren<Button>();
-            var solo=menuButtons.First(b=>b.name=="独行入庭" || b.name=="单人游玩");
-            var multiplayer=menuButtons.First(b=>b.name=="局域网联机");
+            var solo=menuButtons.First(b=>b.name=="NewGameButton");
+            var multiplayer=menuButtons.First(b=>b.name=="MultiplayerButton");
             solo.Select();Keys(Key.S);yield return .12f;Keys();yield return .12f;
             Check(EventSystem.current.currentSelectedGameObject==multiplayer.gameObject && InkMainMenu.NavigationActive,"WASD moves and visibly highlights the main-menu selection");
             Keys(Key.W);yield return .12f;Keys();yield return .12f;
@@ -117,18 +120,21 @@ namespace TomorinTrial.Editor
             Check(EventSystem.current.currentSelectedGameObject==difficulties[1].gameObject,"Keyboard navigation works inside the level modal");
             Keys(Key.Escape);yield return .12f;Keys();yield return .12f;
             Check(!Field<RectTransform>("networkLevels").gameObject.activeSelf,"Escape closes only the level modal");
-            menuAtStart.GetComponentsInChildren<Button>().First(b=>b.name=="返回").onClick.Invoke();yield return .1f;
+            menuAtStart.GetComponentsInChildren<Button>().First(b=>b.name=="BackButton").onClick.Invoke();yield return .1f;
             panel.Show();yield return .2f;
             Check(Time.frameCount>frame+2,"Live player loop advances");
             var controls=panel.GetComponentsInChildren<Selectable>();var slider=controls.OfType<Slider>().Single(s=>s.name=="Master volume");
-            var sprint=controls.First(c=>c.name=="Sprint mode");var motion=controls.First(c=>c.name=="Motion");
-            Check(EventSystem.current.currentSelectedGameObject==sprint.gameObject && Focused(sprint),"Opening settings highlights the selected sprint control");
+            var sprint=controls.First(c=>c.name=="Sprint mode");var frameLimit=controls.First(c=>c.name=="Frame rate limit");
+            Check(!controls.Any(c=>c.name=="Motion" || c.name.StartsWith("Bind Spell1 ") || c.name.StartsWith("Bind Spell2 ")),"Only visible settings are navigable");
+            Check(!EventSystem.current.currentSelectedGameObject,"Settings opens without a selection");
             Keys(Key.DownArrow);yield return .12f;Keys();yield return .12f;
-            Check(EventSystem.current.currentSelectedGameObject==motion.gameObject && Focused(motion) && !Focused(sprint),"Keyboard down moves the visible focus exactly once");
+            Check(Focused(sprint),"Keyboard navigation starts on sprint");
+            Keys(Key.DownArrow);yield return .12f;Keys();yield return .12f;
+            Check(EventSystem.current.currentSelectedGameObject==frameLimit.gameObject && Focused(frameLimit) && !Focused(sprint),"Keyboard down moves the visible focus exactly once");
             Keys(Key.W);yield return .12f;Keys();yield return .12f;
             Check(EventSystem.current.currentSelectedGameObject==sprint.gameObject && Focused(sprint),"W visibly navigates settings upward");
             Keys(Key.S);yield return .12f;Keys();yield return .12f;
-            Check(EventSystem.current.currentSelectedGameObject==motion.gameObject && Focused(motion),"S visibly navigates settings downward");
+            Check(EventSystem.current.currentSelectedGameObject==frameLimit.gameObject && Focused(frameLimit),"S visibly navigates settings downward");
             var moveRight=controls.Single(c=>c.name=="Bind Right 0");
             var rightArrow=controls.Single(c=>c.name=="Bind Right 1");
             var moveLeft=controls.Single(c=>c.name=="Bind Left 0");
@@ -156,18 +162,18 @@ namespace TomorinTrial.Editor
             Check(slider.value>.5f && Focused(slider) && Mathf.Approximately(AudioListener.volume,slider.value),"Confirm enters volume editing and right raises volume");
             Keys(Key.Enter);yield return .12f;Keys();yield return .12f;
             controls.Single(c=>c.name=="Boss 技能与预警").Select();
-            var point=RectTransformUtility.WorldToScreenPoint(null,motion.transform.TransformPoint(((RectTransform)motion.transform).rect.center));
+            var point=RectTransformUtility.WorldToScreenPoint(null,frameLimit.transform.TransformPoint(((RectTransform)frameLimit.transform).rect.center));
             InputSystem.QueueStateEvent(mouse,new MouseState{position=point,delta=Vector2.one});yield return .12f;
-            Check(Focused(motion) && !Focused(slider) && !Focused(sprint),"Mouse hover hides retained navigation focus and highlights only the hovered button");
+            Check(Focused(frameLimit) && !Focused(slider) && !Focused(sprint),"Mouse hover hides retained navigation focus and highlights only the hovered button");
             InputSystem.QueueStateEvent(mouse,new MouseState{position=new Vector2(10,10),delta=Vector2.one});yield return .12f;
-            Check(!Focused(motion) && !Focused(slider) && !Focused(sprint),"Moving the mouse to empty space clears button highlights");
+            Check(!Focused(frameLimit) && !Focused(slider) && !Focused(sprint),"Moving the mouse to empty space clears button highlights");
             Keys(Key.DownArrow);yield return .12f;Keys();yield return .12f;
             Check(Focused(sprint) && EventSystem.current.currentSelectedGameObject==sprint.gameObject,"Keyboard navigation resumes from retained selection after mouse use");
             Keys(Key.UpArrow);yield return .12f;Keys();yield return .12f;
             InputSystem.QueueStateEvent(mouse,new MouseState{position=point,delta=Vector2.one});yield return .12f;
             InputSystem.QueueStateEvent(pad,new GamepadState().WithButton(GamepadButton.DpadDown));yield return .12f;
             InputSystem.QueueStateEvent(pad,new GamepadState());yield return .12f;
-            Check(EventSystem.current.currentSelectedGameObject==sprint.gameObject && Focused(sprint) && !Focused(motion),"Gamepad navigation suppresses stationary mouse hover and focuses sprint");
+            Check(EventSystem.current.currentSelectedGameObject==sprint.gameObject && Focused(sprint) && !Focused(frameLimit),"Gamepad navigation suppresses stationary mouse hover and focuses sprint");
             moveRight.Select();
             InputSystem.QueueStateEvent(pad,new GamepadState().WithButton(GamepadButton.DpadUp));yield return .12f;
             InputSystem.QueueStateEvent(pad,new GamepadState());yield return .12f;
@@ -197,7 +203,7 @@ namespace TomorinTrial.Editor
             InkStartBuilder.Capture("Logs/Trial/SettingsFocus.png");
             controls.OfType<Button>().First(b=>b.name=="Back").onClick.Invoke();yield return .1f;
             var menu=UnityEngine.Object.FindAnyObjectByType<InkMainMenu>();
-            var title=menu.GetComponentsInChildren<RawImage>(true).First(i=>i.name=="Ink calligraphy title");
+            var title=menu.GetComponentsInChildren<RawImage>(true).First(i=>i.name=="GameTitle");
             Check(title.gameObject.activeInHierarchy && title.texture && title.texture.width>1000 && !title.raycastTarget,"High-resolution calligraphy texture is visible without intercepting menu input");
             InkStartBuilder.Capture("Logs/Trial/InkTitle.png");
         }
@@ -213,8 +219,9 @@ namespace TomorinTrial.Editor
             module.actionsAsset.devices=devices;InputSystem.RemoveDevice(keyboard);InputSystem.RemoveDevice(pad);InputSystem.RemoveDevice(mouse);
             InputSystem.settings.backgroundBehavior=background;InputSystem.settings.editorInputBehaviorInPlayMode=editorInput;
             AudioListener.volume=volume;Time.timeScale=timeScale;
-            if(volumeSaved)PlayerPrefs.SetFloat("Ink.Volume",volume);else PlayerPrefs.DeleteKey("Ink.Volume");
+            if(volumeSaved)TrialSave.SetFloat("Ink.Volume",volume);else TrialSave.DeleteKey("Ink.Volume");
             if(panel)panel.Hide();
+            TrialSave.Save();
             Status=error==null?"Passed "+results.Count+" checks":"FAILED: "+error.Message;
             Directory.CreateDirectory("Logs/Trial");File.WriteAllText("Logs/Trial/InkSettingsValidation.txt",Status+"\n"+string.Join("\n",results)+(error==null?"":"\n"+error));
             if(error==null)Debug.Log(Status);else Debug.LogError(Status);

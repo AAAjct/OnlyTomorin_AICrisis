@@ -5,7 +5,8 @@ namespace TomorinTrial
 {
     // The imported guard has one skinned surface. Cut it in bind pose and share
     // the two meshes across all guards so a kill never rebuilds geometry.
-    sealed class TrialNaiWaHeadMesh
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    sealed partial class TrialNaiWaHeadMesh
     {
         static Mesh source;
         static TrialNaiWaHeadMesh cached;

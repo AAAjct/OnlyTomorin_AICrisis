@@ -11,7 +11,7 @@ namespace TomorinTrial.Editor
 {
     public static class TrialBuilder
     {
-        public const string ScenePath="Assets/Scenes/AshenCourt.unity";
+        public static string ScenePath=>TrialNetworkManager.GameScene;
         const string ModelPath="Assets/Art/Models/Tomorin/Tomorin.fbx";
         const string AnimFolder="Assets/Anims/Trial";
 
@@ -25,7 +25,7 @@ namespace TomorinTrial.Editor
             if(!model)throw new FileNotFoundException("Tomorin model missing",ModelPath);
             BakeAnimations(model);
             var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
-            scene.name="AshenCourt";
+            scene.name=TrialChampionCatalog.LevelName(TrialLevel.BigFish);
             var root=new GameObject("残火 · 雾庭 / Playable Trial");
             var game=root.AddComponent<TrialGame>();
             var serialized=new SerializedObject(game);
@@ -55,10 +55,10 @@ namespace TomorinTrial.Editor
         public static void BakeSwordLocomotion()
         {
             var modelAsset=AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
-            var swordAsset=Resources.Load<GameObject>("Trial/Models/MingShuang/MingShuang");
+            var swordAsset=Resources.Load<GameObject>("Trial/Models/IceRelic");
             var sheathAsset=Resources.Load<GameObject>("Trial/Models/MingShuang/MingShuangScabbard");
             if(!modelAsset || !swordAsset || !sheathAsset)
-                throw new FileNotFoundException("Tomorin, MingShuang and its scabbard are required.");
+                throw new FileNotFoundException("Tomorin, IceRelic and the preview scabbard are required.");
 
             var actor=new GameObject("Tomorin_SwordLocomotion");
             try

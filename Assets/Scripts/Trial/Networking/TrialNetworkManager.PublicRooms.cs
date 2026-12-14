@@ -8,6 +8,7 @@ using UnityEngine;
 
 namespace TomorinTrial
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public sealed partial class TrialNetworkManager
     {
         const string RoomVersionKey = "tomorin-room";
@@ -31,7 +32,7 @@ namespace TomorinTrial
         bool publicListingCreated;
         string hostRoomName, remoteRoomName;
 
-        public string SavedRoomName => PlayerPrefs.GetString("Ink.RoomName", PlayerName + "的房间");
+        public string SavedRoomName => TrialSave.GetString("Ink.RoomName", PlayerName + "的房间");
         public string RoomName => IsHost ? hostRoomName ?? SavedRoomName : SessionActive ? remoteRoomName ?? "房间" : SavedRoomName;
 
         void ConfigureRoomName(string requested)
@@ -41,8 +42,8 @@ namespace TomorinTrial
             if (string.IsNullOrWhiteSpace(value)) value = PlayerName + "的房间";
             var characters = StringInfo.ParseCombiningCharacters(value);
             hostRoomName = characters.Length > 24 ? value.Substring(0, characters[24]) : value;
-            PlayerPrefs.SetString("Ink.RoomName", hostRoomName);
-            PlayerPrefs.Save();
+            TrialSave.SetString("Ink.RoomName", hostRoomName);
+            TrialSave.Save();
         }
 
         public void JoinRoom(string target, string nickname)
@@ -78,8 +79,8 @@ namespace TomorinTrial
                 SetStatus("请填写公网域名或 IP 及端口");
                 return;
             }
-            PlayerPrefs.SetString("Ink.PublicEndpoint",publicEndpoint.Trim());
-            PlayerPrefs.Save();
+            TrialSave.SetString("Ink.PublicEndpoint",publicEndpoint.Trim());
+            TrialSave.Save();
             _ = HostPublicDirect(address, externalPort);
         }
 

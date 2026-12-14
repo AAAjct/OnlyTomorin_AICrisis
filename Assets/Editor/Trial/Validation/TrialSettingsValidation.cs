@@ -29,8 +29,8 @@ namespace TomorinTrial.Editor
         {
             var snapshot=new Dictionary<string,string>();
             foreach(var entry in TrialBindings.Entries)for(int slot=0;slot<3;slot++)
-            {string key="Ink.Binding."+entry.Id+"."+slot;snapshot[key]=PlayerPrefs.HasKey(key)?PlayerPrefs.GetString(key):null;}
-            bool sprint=TrialPreferences.ToggleSprint,motion=InkMainMenu.ReducedMotion;float volume=AudioListener.volume;
+            {string key="Ink.Binding."+entry.Id+"."+slot;snapshot[key]=TrialSave.HasKey(key)?TrialSave.GetString(key):null;}
+            bool sprint=TrialPreferences.ToggleSprint;float volume=AudioListener.volume;
             var pad=InputSystem.AddDevice<Gamepad>("Settings validation gamepad");
             TrialGame game=null;
             try
@@ -40,10 +40,10 @@ namespace TomorinTrial.Editor
                 menu.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(b=>b.GetComponentInChildren<UnityEngine.UI.Text>().text=="设置").onClick.Invoke();yield return .2f;
                 var panel=menu.GetComponentInChildren<TrialSettingsPanel>();Check(panel && panel.IsOpen,"Main menu opens shared settings");
                 string layout=SettingsLayout(panel);Check(panel.GetComponentsInChildren<UnityEngine.UI.Button>().Any(b=>b.name=="VSync"),"Settings exposes the vertical sync control");
-                bool hadFrame=PlayerPrefs.HasKey("Ink.MobileFrameRate");int frame=TrialPreferences.MobileFrameRate;
+                bool hadFrame=TrialSave.HasKey("Ink.MobileFrameRate");int frame=TrialPreferences.MobileFrameRate;
                 try
                 {
-                    PlayerPrefs.SetInt("Ink.MobileFrameRate",60);
+                    TrialSave.SetInt("Ink.MobileFrameRate",60);
                     foreach(int expected in new[]{90,120,144,0,30,60})
                     {
                         SettingsButton(panel,"Frame rate limit").onClick.Invoke();
@@ -52,8 +52,8 @@ namespace TomorinTrial.Editor
                 }
                 finally
                 {
-                    if(hadFrame)PlayerPrefs.SetInt("Ink.MobileFrameRate",frame);else PlayerPrefs.DeleteKey("Ink.MobileFrameRate");
-                    PlayerPrefs.Save();TrialPreferences.ApplyMobileFrameRate();
+                    if(hadFrame)TrialSave.SetInt("Ink.MobileFrameRate",frame);else TrialSave.DeleteKey("Ink.MobileFrameRate");
+                    TrialSave.Save();TrialPreferences.ApplyMobileFrameRate();
                 }
                 CaptureSettings(panel,"Temp/settings-main.png");
                 SettingsButton(panel,"Sprint mode").onClick.Invoke();Check(TrialPreferences.ToggleSprint!=sprint,"Shared sprint setting updates");SettingsButton(panel,"Sprint mode").onClick.Invoke();
@@ -62,9 +62,13 @@ namespace TomorinTrial.Editor
                 var attack=TrialBindings.Entries.First(e=>e.Id=="Attack");
                 Check(!panel.IsRebinding && TrialBindings.Path(attack,0)=="<Keyboard>/f","Keyboard capture saves replacement key");
                 Check(SettingsButton(panel,"Bind Attack 0").GetComponentInChildren<UnityEngine.UI.Text>().text==TrialBindings.Display("Attack"),"Rebind refreshes visible key label");
+                var attackLabel=SettingsButton(panel,"Bind Attack 0").GetComponentInChildren<UnityEngine.UI.Text>();
+                var heavyLabel=SettingsButton(panel,"Bind Heavy 0").GetComponentInChildren<UnityEngine.UI.Text>();
+                var normalColor=attackLabel.color;
                 SettingsButton(panel,"Bind Attack 0").onClick.Invoke();yield return .3f;Keys(Key.Q);yield return .2f;Keys();yield return .12f;
-                Check(TrialBindings.Path(attack,0)=="<Keyboard>/f","Duplicate key is rejected without losing previous binding");
-                Check(panel.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t=>t.text.Contains("已用于")),"Conflicting action is explained in the UI");
+                Check(TrialBindings.Path(attack,0)=="<Keyboard>/q" && attackLabel.color==Color.red && heavyLabel.color==Color.red,"Duplicate key is saved and both labels turn red");
+                SettingsButton(panel,"Bind Attack 0").onClick.Invoke();yield return .3f;Keys(Key.F);yield return .2f;Keys();yield return .12f;
+                Check(attackLabel.color==normalColor && heavyLabel.color==normalColor,"Resolving a duplicate restores both labels");
                 SettingsButton(panel,"Bind Attack 0").onClick.Invoke();yield return .3f;Keys(Key.Escape);yield return .2f;Keys();yield return .12f;
                 Check(!panel.IsRebinding && panel.IsOpen && TrialBindings.Path(attack,0)=="<Keyboard>/f","Escape cancels capture and keeps settings open");
                 SettingsButton(panel,"Bind Heavy 2").onClick.Invoke();yield return .3f;
@@ -80,7 +84,7 @@ namespace TomorinTrial.Editor
                 game=UnityEngine.Object.FindAnyObjectByType<TrialGame>();Check(game && game.Ready,"Gameplay loads after rebinding");game.Input.SetDeviceFilter(new InputDevice[]{keyboard,pad});
                 if(game.Player.ChoosingBoon)game.Player.ChooseBoon(game.Player.OfferA);
                 yield return .12f;
-                Check(PlayerPrefs.GetString("Ink.Binding.Attack.0")=="<Keyboard>/f","Key preference survives scene transition");
+                Check(TrialSave.GetString("Ink.Binding.Attack.0")=="<Keyboard>/f","Key preference survives scene transition");
                 game.Player.Restore(game.Checkpoint);Keys(Key.F);yield return .06f;Keys();Check(game.Player.Action==FighterAction.Light,"Rebound primary key triggers gameplay attack");
                 Check(game.Hud.GetComponentsInChildren<UnityEngine.UI.Text>(true).Any(t=>t.name=="Key" && t.text=="F"),"HUD key hint follows the rebound action");yield return .5f;
                 game.Player.Restore(game.Checkpoint);Keys(Key.J);yield return .06f;Keys();Check(game.Player.Action==FighterAction.Free,"Old alternate key no longer attacks");yield return .12f;
@@ -94,7 +98,7 @@ namespace TomorinTrial.Editor
                 Check(SettingsLayout(panel)==layout,"Main and pause settings use identical hierarchy and layout");
                 Check(Time.timeScale==0 && game.Mode==TrialMode.Paused,"Settings preserves single player pause");CaptureSettings(panel,"Temp/settings-pause.png");
                 var slider=panel.GetComponentInChildren<UnityEngine.UI.Slider>();slider.value=.32f;Check(Mathf.Abs(AudioListener.volume-.32f)<.01f,"Shared volume slider works while paused");
-                SettingsButton(panel,"Motion").onClick.Invoke();Check(InkMainMenu.ReducedMotion!=motion,"Shared motion control works while paused");
+                Check(!panel.GetComponentsInChildren<UnityEngine.UI.Button>(true).Any(b=>b.name=="Motion"),"Paused settings omit the motion control");
                 SettingsButton(panel,"Bind Guard 1").onClick.Invoke();yield return .3f;Keys(Key.G);yield return .2f;Keys();yield return .12f;
                 Check(game.Hud.SettingsOpen && game.Mode==TrialMode.Paused,"Capturing a gameplay key keeps the game paused");
                 Keys(Key.Escape);yield return .1f;Keys();yield return .15f;Check(!game.Hud.SettingsOpen && game.Mode==TrialMode.Paused,"Escape closes settings without resuming gameplay");
@@ -110,8 +114,8 @@ namespace TomorinTrial.Editor
             finally
             {
                 Keys();InputSystem.RemoveDevice(pad);TrialBindings.ResetDefaults();
-                foreach(var pair in snapshot)if(pair.Value!=null)PlayerPrefs.SetString(pair.Key,pair.Value);
-                TrialPreferences.ToggleSprint=sprint;InkMainMenu.SetReducedMotion(motion);AudioListener.volume=volume;PlayerPrefs.SetFloat("Ink.Volume",volume);PlayerPrefs.Save();
+                foreach(var pair in snapshot)if(pair.Value!=null)TrialSave.SetString(pair.Key,pair.Value);
+                TrialPreferences.ToggleSprint=sprint;AudioListener.volume=volume;TrialSave.SetFloat("Ink.Volume",volume);TrialSave.Save();
                 if(game && game.Ready){game.Hud.CloseSettings();game.Resume();game.Input.SetDeviceFilter(null);}
             }
         }

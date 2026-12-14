@@ -6,35 +6,11 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/InkStart.unity
+    path: Assets/Scenes/MainMenu.unity
     guid: cfa1dcad2767b654cab5682cc2882f00
   - enabled: 1
-    path: Assets/Scenes/AshenCourt.unity
+    path: Assets/Scenes/TomorinWorld.unity
     guid: d6d9d4075fef22f4889a5c143cbaff82
-  - enabled: 1
-    path: Assets/Scenes/TwinLotusCourt.unity
-    guid: e79ce7a6701594f48bfc23eee461c141
-  - enabled: 1
-    path: Assets/Scenes/CrimsonSwordTerrace.unity
-    guid: 6b9217c1571427c499e4081b9440def5
-  - enabled: 1
-    path: Assets/Scenes/NeonBallisticsHarbor.unity
-    guid: 2a7af78e57f276b428e9b5ccd5d84843
-  - enabled: 1
-    path: Assets/Scenes/GlacialForge.unity
-    guid: 2d02cfd6b424ee44d9e0a629f53fd13a
-  - enabled: 1
-    path: Assets/Scenes/MoonSilkObservatory.unity
-    guid: 7917b9bfea91d984396dccc1c525a7de
-  - enabled: 1
-    path: Assets/Scenes/PenguinRemnantSanctum.unity
-    guid: 89f1c554abec6c84cab37a0209c9e404
-  - enabled: 1
-    path: Assets/Scenes/EndlessMist.unity
-    guid: 30a3f423ca324cb4880b61a8767bc5f2
-  - enabled: 1
-    path: Assets/Scenes/BossGauntlet.unity
-    guid: a0603d7cbe2a3d040ad1371b1d1d4e89
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

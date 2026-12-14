@@ -44,7 +44,18 @@ namespace TomorinTrial
                 if(Physics.Linecast(transform.position+Vector3.up,chaseTarget.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))return;
                 if(Progress<.30f)Turn(offset,600,dt);
                 direction=transform.forward;
-                step=Mathf.Min(gap,chaseRemaining,(Combo==1 || Combo==5?10:8)*dt);
+                float stride=(Combo==1 || Combo==5?10:8)*dt;
+                if(Combo==0 || Combo==1 || Combo==18 || Combo==19)
+                {
+                    // Integrate the advance over the frame so the burst travels equally at 30 and 120 Hz.
+                    bool heavy=Action==FighterAction.Heavy;
+                    float start=heavy?.15f:.08f,end=heavy?.40f:.32f;
+                    float previous=Mathf.InverseLerp(start,end,Progress-dt/ActionDuration);
+                    float current=Mathf.InverseLerp(start,end,Progress);
+                    float remaining=1-Mathf.SmoothStep(0,1,previous);
+                    stride=remaining>0?chaseRemaining*(1-(1-Mathf.SmoothStep(0,1,current))/remaining):0;
+                }
+                step=Mathf.Min(gap,chaseRemaining,stride);
             }
             else step=Mathf.Min(chaseRemaining,2.2f*dt);
             Move(direction*(step/dt),dt);chaseRemaining-=step;

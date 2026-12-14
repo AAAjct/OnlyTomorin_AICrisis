@@ -23,7 +23,15 @@ namespace TomorinTrial
         bool guardWasHeld,guardPressedThisTick;
         internal float DodgeSafeStart=>TerraceRules?.04f:.025f;
         internal float DodgeSafeEnd=>TerraceRules && Combo!=ParryDodge?.23f:DodgeInvulnerabilityEnd;
-        Vector3 DodgeVelocity=>dodgeDirection*Mathf.Lerp(TerraceRules?8.4f:11.8f,3.2f,Progress)*(Combo==ParryDodge?2:1);
+        const float RollDuration=.50f;
+        Vector3 DodgeVelocityAt(float progress)
+        {
+            // Keep the spinning attack's timing and range separate from the roll.
+            if(Combo==7)return dodgeDirection*Mathf.Lerp(TerraceRules?9.6f:13.2f,1.8f,Mathf.SmoothStep(0,1,progress))
+                *((TerraceRules?.43f:.44f)/ActionDuration);
+            float distance=TerraceRules?3.2f:4.2f;
+            return dodgeDirection*(distance/RollDuration)*(Combo==ParryDodge?2:1)*Mathf.Lerp(1.35f,.65f,Mathf.SmoothStep(0,1,progress));
+        }
         float perfectDodgeActionTime,perfectGhostUntil;
         int perfectGhostCount;
         Vector3 perfectGhostPosition;
@@ -72,6 +80,13 @@ namespace TomorinTrial
         void ClearPerfectDodgeTrail(){perfectGhostUntil=0;perfectGhostCount=0;}
 
         bool CanLinkDodgeAttack=>Action==FighterAction.Dodge || Action==FighterAction.Free && dodgeLinkRemaining>0 && !Guarding && !weavePending && !airborneCombo;
+        int DodgeBranch(bool heavy)
+        {
+            float forward=Vector3.Dot(dodgeDirection,transform.forward);
+            if(forward<-.55f)return heavy?GatheredPierce:RollThrust;
+            if(forward>.55f)return heavy?RollFlash:HiltStrike;
+            return heavy?FlowingSweep:OrbitCut;
+        }
         void BufferDodge(TrialInput input)
         {
             bufferedDodge=Time.time;

@@ -26,9 +26,10 @@ namespace TomorinTrial
         public TrialBoon OfferC {get;private set;}
         public bool ChoosingBoon=>ChoosingRunAffix || Boon==TrialBoon.None && OfferA!=TrialBoon.None && !game.IsArena;
         public float DodgeCost=>Boon==TrialBoon.LightStep?12:16;
+        static readonly bool EntryBoonsEnabled=false;
         public void RollRunBoons()
         {
-            if(game.IsArena || game.IsEndless || Boon!=TrialBoon.None || OfferA!=TrialBoon.None)return;
+            if(!EntryBoonsEnabled || game.IsArena || game.IsEndless || Boon!=TrialBoon.None || OfferA!=TrialBoon.None)return;
             OfferA=(TrialBoon)Random.Range(1,7);
             do{OfferB=(TrialBoon)Random.Range(1,7);}while(OfferB==OfferA);
             do{OfferC=(TrialBoon)Random.Range(1,7);}while(OfferC==OfferA || OfferC==OfferB);

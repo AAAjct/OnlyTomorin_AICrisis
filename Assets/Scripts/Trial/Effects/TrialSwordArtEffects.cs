@@ -30,11 +30,8 @@ namespace TomorinTrial
         readonly SwordArtVisual[] swordArts=new SwordArtVisual[40];
         int nextSwordArt;
         Mesh dragonHeadMesh;
-        Texture2D swordGlowTexture;
         Material swordGlowMaterial;
         Material crimsonEdgeMaterial,crimsonGlowMaterial;
-        static readonly Color CrimsonWave=new Color(1,.012f,.045f);
-        static readonly Color SakuraPink=new Color(1,.44f,.68f);
         static readonly Color ThunderGold=new Color(1,.80f,.14f);
         static readonly Vector3[] DragonOutline={new Vector3(-.18f,.1f,-.7f),new Vector3(-.52f,.65f,-.8f),new Vector3(-.28f,.27f,-.24f),new Vector3(-.25f,.16f,.23f),new Vector3(-.13f,.1f,.75f),new Vector3(.13f,.1f,.75f),new Vector3(.25f,.16f,.23f),new Vector3(.28f,.27f,-.24f),new Vector3(.52f,.65f,-.8f),new Vector3(.18f,.1f,-.7f),new Vector3(.3f,-.16f,-.1f),new Vector3(.16f,-.20f,.56f),new Vector3(-.16f,-.20f,.56f),new Vector3(-.3f,-.16f,-.1f),new Vector3(-.25f,.05f,.30f),new Vector3(-.72f,.14f,.45f),new Vector3(-1,.28f,.18f),new Vector3(-.72f,.14f,.45f),new Vector3(-.25f,.05f,.30f),new Vector3(.25f,.05f,.30f),new Vector3(.72f,.14f,.45f),new Vector3(1,.28f,.18f)};
 
@@ -48,9 +45,8 @@ namespace TomorinTrial
                 art.core=SwordLine(root,"Pearl edge");art.glow=SwordLine(root,"Soft aura");art.filament=SwordLine(root,"Trailing filament");art.detail=SwordLine(root,"Silhouette details");
                 if(!swordGlowMaterial)
                 {
-                    swordGlowTexture=new Texture2D(1,32,TextureFormat.RGBA32,false){name="Sword aura soft edge",wrapMode=TextureWrapMode.Clamp};
-                    var pixels=new Color[32];for(int k=0;k<32;k++){float edge=Mathf.Abs((k-15.5f)/15.5f);pixels[k]=new Color(1,1,1,Mathf.Pow(1-edge,2));}swordGlowTexture.SetPixels(pixels);swordGlowTexture.Apply();
-                    swordGlowMaterial=new Material(particles);swordGlowMaterial.SetTexture("_BaseMap",swordGlowTexture);swordGlowMaterial.SetInt("_DstBlend",(int)BlendMode.One);
+                    swordGlowMaterial=new Material(BladeGlintMaterial);
+                    swordGlowMaterial.SetFloat("_Aura",1);
                 }
                 art.glow.sharedMaterial=swordGlowMaterial;
                 art.mesh=new Mesh{name="Sword art curved surface "+index};art.mesh.MarkDynamic();
@@ -74,8 +70,7 @@ namespace TomorinTrial
             art.owner=TrialNetworkManager.SessionActive?TrialNetworkManager.Current.PlayerById(cue.player):game.Player;
             art.surface.enabled=true;art.detail.enabled=false;
             art.core.enabled=art.glow.enabled=art.filament.enabled=true;
-            bool inkCut=cue.cue==TrialCombatCue.RisingCut || cue.cue==TrialCombatCue.CrescentCut || cue.cue==TrialCombatCue.RollFlash || cue.cue==TrialCombatCue.WeaveSigil || cue.cue==TrialCombatCue.MartialStroke;
-            bool crimson=inkCut || cue.cue==TrialCombatCue.CrimsonBlade || cue.cue==TrialCombatCue.MoonBlade || IsSwordMotionCue(cue.cue);
+            bool crimson=cue.cue==TrialCombatCue.WeaveSigil || cue.cue==TrialCombatCue.MartialStroke;
             art.surface.sharedMaterial=crimson?InkMaterial:particles;
             if(crimson && !crimsonEdgeMaterial)
             {
@@ -90,7 +85,7 @@ namespace TomorinTrial
             art.core.sharedMaterial=art.filament.sharedMaterial=crimson?crimsonEdgeMaterial:particles;
             art.glow.sharedMaterial=crimson?crimsonGlowMaterial:swordGlowMaterial;
             art.detail.sharedMaterial=crimson?crimsonGlowMaterial:particles;
-            if(cue.cue!=TrialCombatCue.ThunderDragon && (crimson || cue.style>0))ApplySwordPalette(art);
+            if(crimson || cue.cue==TrialCombatCue.SpiralSword || cue.cue==TrialCombatCue.EmpoweredStep)ApplySwordPalette(art);
             UpdateArt(art);return art;
         }
         bool PlaySwordArtCue(TrialCombatEvent cue,bool local)
@@ -99,8 +94,6 @@ namespace TomorinTrial
             {
                 Sound("parry",cue.position,.95f);Sound("swing",cue.position,1.15f);
                 Burst(cue.position,new Color(.35f,.8f,1),32);
-                SlashEffect(cue.position,cue.forward,new Color(.4f,.85f,1),1.8f);
-                cue.cue=TrialCombatCue.ThrustTrace;Art(cue,.24f);
                 if(local){game.CameraRig.Kick(.15f);Rumble(.3f,.55f,.08f);}
                 return true;
             }
@@ -119,10 +112,16 @@ namespace TomorinTrial
             }
             if(PlayMartialCue(cue,local))return true;
             if(PlaySwordMotionCue(cue,local))return true;
+            if(cue.cue==TrialCombatCue.WeaveSigil && cue.amount==5)
+            {
+                PressureBurst(cue.position-Vector3.up*.52f,cue.forward,.72f);
+                Sound("swing",cue.position,1.28f);
+                return true;
+            }
             if(cue.cue==TrialCombatCue.WeaveSigil){Art(cue,.42f);Burst(cue.position,StyleColor(cue.style),18);return true;}
             if(cue.cue==TrialCombatCue.RollFlash)
             {
-                Art(cue,.24f);InkBloom(cue.position,-cue.forward,1.2f);Sound("cutDraw",cue.position);
+                Sound("cutDraw",cue.position);
                 if(local){game.CameraRig.Kick(.16f);Rumble(.24f,.45f,.07f);}return true;
             }
             if(cue.cue==TrialCombatCue.CrimsonBlade || cue.cue==TrialCombatCue.MoonBlade)
@@ -141,21 +140,15 @@ namespace TomorinTrial
                 }
                 return true;
             }
-            if(cue.cue==TrialCombatCue.RisingCut || cue.cue==TrialCombatCue.CrescentCut || cue.cue==TrialCombatCue.ThrustTrace || cue.cue==TrialCombatCue.EmpoweredStep)
-            {Art(cue,cue.cue==TrialCombatCue.EmpoweredStep?.45f:.28f);return true;}
+            if(cue.cue==TrialCombatCue.EmpoweredStep){Art(cue,.45f);return true;}
+            if(cue.cue is TrialCombatCue.RisingCut or TrialCombatCue.CrescentCut or TrialCombatCue.ThrustTrace)return true;
             return false;
-        }
-        void SakuraCorridor(Vector3 from,Vector3 end,Vector3 forward)
-        {
-            EmitPetals(from,end);
-            Art(new TrialCombatEvent{cue=TrialCombatCue.SakuraScatter,position=from,end=end,forward=forward},.85f);
-            for(int i=0;i<4;i++)SakuraCut(Vector3.Lerp(from,end,(i+1)/5f),forward,i);
         }
         void PaintLine(LineRenderer line,Vector3[] points,Color tint,float width,float fade)
         {line.SetPositions(points);tint.a*=fade;line.startColor=line.endColor=tint;line.widthMultiplier=width;}
 
         const float CrescentTrailSeconds=.26f;
-        const int CrescentWakeRows=9;
+        const int WakeRows=9;
         static float CrescentEnvelope(float u)
         {
             // Float sin(PI) can be negative: fractional powers need a clamped base.
@@ -167,17 +160,17 @@ namespace TomorinTrial
             foreach(var p in art.vertices)if(!Finite(p)){art.root.gameObject.SetActive(false);return false;}
             art.mesh.vertices=art.vertices;art.mesh.colors=art.colors;art.mesh.RecalculateBounds();return true;
         }
-        void InitializeCrescentWake(SwordArtVisual art)
+        void InitializeSlipstream(SwordArtVisual art)
         {
             if(art.wakeMesh)return;
-            var obj=new GameObject("Black scarlet flight wake");obj.transform.SetParent(art.root,false);
-            art.wakeMesh=new Mesh{name="Crescent swept flight history"};art.wakeMesh.MarkDynamic();
+            var obj=new GameObject("Blade slipstream");obj.transform.SetParent(art.root,false);
+            art.wakeMesh=new Mesh{name="Disturbed air"};art.wakeMesh.MarkDynamic();
             obj.AddComponent<MeshFilter>().sharedMesh=art.wakeMesh;
-            art.wakeSurface=obj.AddComponent<MeshRenderer>();art.wakeSurface.sharedMaterial=InkMaterial;
+            art.wakeSurface=obj.AddComponent<MeshRenderer>();art.wakeSurface.sharedMaterial=slipstream;
             art.wakeSurface.shadowCastingMode=ShadowCastingMode.Off;art.wakeSurface.receiveShadows=false;
-            art.wakeVertices=new Vector3[65*CrescentWakeRows];art.wakeColors=new Color[art.wakeVertices.Length];
-            var indices=new int[(CrescentWakeRows-1)*64*6];
-            for(int row=0;row<CrescentWakeRows-1;row++)for(int i=0;i<64;i++)
+            art.wakeVertices=new Vector3[65*WakeRows];art.wakeColors=new Color[art.wakeVertices.Length];
+            var indices=new int[(WakeRows-1)*64*6];
+            for(int row=0;row<WakeRows-1;row++)for(int i=0;i<64;i++)
             {
                 int v=row*65+i,j=(row*64+i)*6;
                 indices[j]=v;indices[j+1]=v+65;indices[j+2]=v+1;
@@ -185,7 +178,7 @@ namespace TomorinTrial
             }
             art.wakeMesh.vertices=art.wakeVertices;art.wakeMesh.triangles=indices;
             var uv=new Vector2[art.wakeVertices.Length];
-            for(int row=0;row<CrescentWakeRows;row++)for(int i=0;i<65;i++)uv[row*65+i]=new Vector2(i/64f,1-row/(float)(CrescentWakeRows-1));
+            for(int row=0;row<WakeRows;row++)for(int i=0;i<65;i++)uv[row*65+i]=new Vector2(i/64f,1-row/(float)(WakeRows-1));
             art.wakeMesh.uv=uv;
         }
         void UpdateCrescentArt(SwordArtVisual art)
@@ -194,9 +187,13 @@ namespace TomorinTrial
             Vector3 forward=cue.forward.sqrMagnitude>.01f?cue.forward.normalized:Vector3.forward;
             Vector3 right=Vector3.Cross(Vector3.up,forward).normalized;
             if(right.sqrMagnitude<.01f)right=Vector3.right;
-            // Equal orthogonal axes retain a circular edge on the tilted air slash.
-            Vector3 axis=cue.cue==TrialCombatCue.CrimsonBlade?(right+Vector3.Cross(forward,right)*.32f).normalized:right;
-            float radius=cue.cue==TrialCombatCue.MoonBlade?1.6f:1.4f;
+            BindSteel(art);
+            float roll=cue.cue==TrialCombatCue.CrimsonBlade?.49f:.19f;
+            float phase=Vector3.Dot(cue.position,new Vector3(2.13f,1.41f,2.7f));
+            Vector3 up=Vector3.Cross(forward,right);
+            Vector3 AxisAt(float age)=>(right+up*(roll*Mathf.Sin(phase+age*3.6f))).normalized;
+            bool moon=cue.cue==TrialCombatCue.MoonBlade;
+            float radius=moon?1.30f:1.16f;
             float speed=TrialSwordFlight.Speed(cue.cue),lifetime=TrialSwordFlight.Lifetime(cue.cue);
             float headAge=Mathf.Min(art.age,lifetime);
             if(art.waveStopAge<0 && headAge>art.wavePreviousAge)
@@ -204,74 +201,77 @@ namespace TomorinTrial
                 Vector3 from=cue.position+forward*(speed*art.wavePreviousAge);
                 float travel=speed*(headAge-art.wavePreviousAge);
                 if(Physics.SphereCast(from,TrialSwordFlight.Radius(cue.cue),forward,out var hit,travel,1,QueryTriggerInteraction.Ignore))
+                {
                     art.waveStopAge=art.wavePreviousAge+hit.distance/speed;
+                    PressureBurst(hit.point,forward,.61f);
+                }
                 else if(art.age>=lifetime)art.waveStopAge=lifetime;
             }
             if(art.waveStopAge>=0)headAge=Mathf.Min(headAge,art.waveStopAge);
             art.wavePreviousAge=headAge;
             float fade=art.waveStopAge<0?1:1-Mathf.SmoothStep(0,1,(art.age-art.waveStopAge)/CrescentTrailSeconds);
             if(fade<=0){art.root.gameObject.SetActive(false);return;}
+            Vector3 axis=AxisAt(headAge),normal=Vector3.Cross(forward,axis).normalized;
             Vector3 centre=cue.position+forward*(speed*headAge);
             for(int i=0;i<65;i++)
             {
-                float u=i/64f,angle=Mathf.Lerp(-1.65f,1.65f,u),envelope=CrescentEnvelope(u);
+                float u=i/64f,angle=Mathf.Lerp(-1.24f,1.24f,u),envelope=CrescentEnvelope(u);
                 Vector3 radial=axis*Mathf.Sin(angle)+forward*Mathf.Cos(angle);
                 Vector3 point=centre+radial*radius;
-                art.points[i]=point;
-                float bleed=.8f+Mathf.PerlinNoise(u*18,headAge*1.2f)*.32f;
-                art.vertices[i*2]=point-radial*(.60f*envelope*bleed);art.vertices[i*2+1]=point;
-                // The near-black alpha-blended body remains visible inside the red rim.
-                art.colors[i*2]=new Color(.003f,.0002f,.001f,.98f*fade*envelope);
-                art.colors[i*2+1]=new Color(.012f,.001f,.003f,.98f*fade*envelope);
+                float width=envelope*(.38f+.27f*Mathf.PerlinNoise(u*13,art.age*8));
+                art.vertices[i*2]=point-(radial+normal*.62f)*width;
+                art.vertices[i*2+1]=point;
+                art.points[i]=Vector3.Lerp(point,art.vertices[i*2],.18f);
+                Color steel=moon?new Color(.57f,.64f,.68f,1-fade):new Color(.72f,.65f,.55f,1-fade);
+                art.colors[i*2]=art.colors[i*2+1]=steel;
             }
             if(!UploadSwordMesh(art))return;
-            PaintLine(art.core,art.points,new Color(1,1,1,.98f),.038f,fade);
-            PaintLine(art.glow,art.points,new Color(1,1,1,.27f),.20f,fade);
-            if(art.age>=art.nextEmber)
-            {art.nextEmber=art.age+.055f;InkBloom(centre-forward*.35f,-forward*.6f,.55f);}
-            InitializeCrescentWake(art);art.wakeSurface.enabled=true;
-            for(int row=0;row<CrescentWakeRows;row++)
+            PaintLine(art.core,art.points,new Color(.93f,.96f,1,.55f),.012f,fade);
+            PaintLine(art.glow,art.points,new Color(.73f,.79f,.85f,.16f),.086f,fade);
+            if(art.waveStopAge<0 && art.age>=art.nextEmber)
             {
-                float history=row/(float)(CrescentWakeRows-1),sampleAge=Mathf.Max(0,headAge-history*CrescentTrailSeconds);
-                Vector3 past=cue.position+forward*(speed*sampleAge);
+                art.nextEmber=art.age+(TrialGraphicsBudget.Performance?.11f:.055f);
+                if(!TrialGraphicsBudget.Performance && Physics.Raycast(centre,Vector3.down,out var ground,1.32f,1,QueryTriggerInteraction.Ignore))
+                    DashMist(ground.point,forward);
+                for(int sign=-1;sign<=1;sign+=2)
+                {
+                    Vector3 wing=axis*sign;
+                    vapor.Emit(new ParticleSystem.EmitParams{position=centre+wing*radius*.78f,
+                        velocity=wing*1.55f-forward*1.4f+normal*(sign*.36f),rotation=art.age*431+sign*90,
+                        startSize=.76f,startLifetime=.21f,startColor=new Color(.82f,.85f,.86f,.34f)},1);
+                }
+            }
+            InitializeSlipstream(art);art.wakeSurface.enabled=true;
+            for(int row=0;row<WakeRows;row++)
+            {
+                float history=row/(float)(WakeRows-1),sampleAge=Mathf.Max(0,headAge-history*CrescentTrailSeconds);
+                Vector3 past=cue.position+forward*(speed*sampleAge),pastAxis=AxisAt(sampleAge);
                 for(int i=0;i<65;i++)
                 {
-                    float u=i/64f,angle=Mathf.Lerp(-1.65f,1.65f,u),envelope=CrescentEnvelope(u);
-                    Vector3 radial=axis*Mathf.Sin(angle)+forward*Mathf.Cos(angle);
+                    float u=i/64f,angle=Mathf.Lerp(-1.24f,1.24f,u),envelope=CrescentEnvelope(u);
+                    Vector3 radial=pastAxis*Mathf.Sin(angle)+forward*Mathf.Cos(angle);
                     int v=row*65+i;
-                    float bleed=Mathf.PerlinNoise(u*21,history*8+headAge)*.17f*history;
-                    art.wakeVertices[v]=past+radial*(radius*(1-history*.22f)-(.25f+bleed)*envelope);
-                    float alpha=Mathf.Pow(1-history,2)*envelope*fade*.70f;
-                    art.wakeColors[v]=new Color(.006f,.002f,.009f,alpha);
+                    float turbulence=Mathf.PerlinNoise(u*10,history*4-headAge*4)-.5f;
+                    Vector3 drift=axis*(u-.5f)*.96f+normal*(turbulence*.95f+.18f);
+                    art.wakeVertices[v]=past+radial*(radius-.10f*envelope)+drift*history;
+                    float density=(1-history)*envelope*fade*Mathf.Clamp01(sampleAge*22);
+                    art.wakeColors[v]=new Color(.68f,.74f,.78f,density);
                 }
             }
             foreach(var p in art.wakeVertices)if(!Finite(p)){art.root.gameObject.SetActive(false);return;}
             art.wakeMesh.vertices=art.wakeVertices;art.wakeMesh.colors=art.wakeColors;art.wakeMesh.RecalculateBounds();
-            // Both tip streaks trace past flight positions, rather than offset arcs.
-            for(int side=0;side<2;side++)
-            {
-                float angle=side==0?-1.48f:1.48f;
-                Vector3 radial=axis*Mathf.Sin(angle)+forward*Mathf.Cos(angle);
-                for(int i=0;i<65;i++)
-                {
-                    float history=1-i/64f,sampleAge=Mathf.Max(0,headAge-history*CrescentTrailSeconds);
-                    art.points[i]=cue.position+forward*(speed*sampleAge)+radial*radius*(1-history*.22f);
-                }
-                var line=side==0?art.filament:art.detail;line.enabled=true;line.positionCount=65;
-                PaintLine(line,art.points,new Color(1,1,1,.30f),.018f,fade);
-            }
+            art.filament.enabled=art.detail.enabled=false;
         }
 
         void UpdateArt(SwordArtVisual art)
         {
+            if(art.cue.cue==TrialCombatCue.SakuraScatter){UpdateSakura(art);return;}
             if(art.cue.cue==TrialCombatCue.MartialStroke){UpdateMartialStroke(art);return;}
             if(art.cue.cue==TrialCombatCue.WeaveSigil){UpdateWeaveSigil(art);return;}
-            if(IsSwordMotionCue(art.cue.cue)){UpdateSwordMotionArt(art);return;}
             if(art.cue.cue==TrialCombatCue.CrimsonBlade || art.cue.cue==TrialCombatCue.MoonBlade){UpdateCrescentArt(art);return;}
-            if(art.cue.cue==TrialCombatCue.RisingCut || art.cue.cue==TrialCombatCue.CrescentCut || art.cue.cue==TrialCombatCue.RollFlash){UpdateInkCut(art);return;}
             var cue=art.cue;float t=Mathf.Clamp01(art.age/art.duration),fade=1-Mathf.SmoothStep(0,1,t);
             Vector3 forward=cue.forward.sqrMagnitude>.01f?cue.forward.normalized:Vector3.forward,right=Vector3.Cross(Vector3.up,forward).normalized;
-            Color tint=cue.style>0?StyleColor(cue.style):SakuraPink;float width=.045f;
+            Color tint=cue.style>0?StyleColor(cue.style):Color.white;float width=.045f;
             bool dragon=cue.cue==TrialCombatCue.ThunderDragon,spiral=cue.cue==TrialCombatCue.SpiralSword;
             Vector3 hand=art.owner?art.owner.transform.position+Vector3.up:cue.position;
             if(art.flight && art.age>0)
@@ -284,7 +284,6 @@ namespace TomorinTrial
             }
             if(dragon)tint=ThunderGold;
             else if(spiral)tint=new Color(.42f,.78f,1);
-            else if(cue.style==0 && (cue.cue==TrialCombatCue.RisingCut || cue.cue==TrialCombatCue.CrescentCut))tint=new Color(1,.83f,.60f);
             float scale=dragon?Mathf.Lerp(.75f,1.35f,cue.amount):1;
             for(int i=0;i<65;i++)
             {
@@ -295,19 +294,6 @@ namespace TomorinTrial
                     point=TrialParryFlight.Point(cue.cue,cue.position,cue.end,hand,age,cue.amount);
                     across=(Vector3.up*Mathf.Cos(u*9+art.age*16)+right*Mathf.Sin(u*9+art.age*16))*(dragon?.42f:.10f)*scale*Mathf.Sin(u*Mathf.PI*.82f);
                     if(dragon)point+=Vector3.up*(Mathf.Sin(u*12-art.age*22)*.11f*scale);
-                }
-                else if(cue.cue==TrialCombatCue.SakuraScatter)
-                {
-                    float angle=u*Mathf.PI*6+art.age*2.2f;
-                    point=Vector3.Lerp(cue.position,cue.end,u)+(right*Mathf.Cos(angle)+Vector3.up*Mathf.Sin(angle))*(.22f+Mathf.Sin(u*Mathf.PI)*.52f);
-                    across=(right*Mathf.Cos(angle)+Vector3.up*Mathf.Sin(angle))*.18f;
-                }
-                else if(cue.cue==TrialCombatCue.RisingCut || cue.cue==TrialCombatCue.CrescentCut)
-                {
-                    float angle=Mathf.Lerp(-Mathf.PI*.5f,Mathf.PI*.5f,u);
-                    Vector3 axis=cue.cue==TrialCombatCue.RisingCut?(cue.amount<0?Vector3.down:(right+Vector3.up*.65f).normalized):right;
-                    Vector3 radial=axis*Mathf.Sin(angle)+forward*Mathf.Cos(angle);
-                    point=cue.position+radial*(2.5f+t*.22f);across=radial*(.30f*Mathf.Sin(u*Mathf.PI));
                 }
                 else
                 {
@@ -341,44 +327,63 @@ namespace TomorinTrial
             if(dragon)DragonHead(art,t,hand,scale,fade);
             if(spiral)FlyingSword(art,t,hand,fade);
         }
-        void UpdateInkCut(SwordArtVisual art)
+        Material bladeWake,slipstream;
+        void BindSteel(SwordArtVisual art)
         {
-            var cue=art.cue;float t=Mathf.Clamp01(art.age/art.duration),fade=1-Mathf.SmoothStep(0,1,t);
-            Vector3 forward=cue.forward.sqrMagnitude>.01f?cue.forward.normalized:Vector3.forward;
-            Vector3 right=Vector3.Cross(Vector3.up,forward).normalized;
-            bool flash=cue.cue==TrialCombatCue.RollFlash || cue.cue==TrialCombatCue.WeaveSigil || cue.cue==TrialCombatCue.MartialStroke;
-            Vector3 axis=cue.cue==TrialCombatCue.RisingCut?(right+Vector3.up*.65f).normalized:right;
-            float radius=flash?2.8f:2.5f;
-            for(int i=0;i<65;i++)
+            if(!bladeWake)
             {
-                float u=i/64f,envelope=CrescentEnvelope(u);
-                // Flash starts low behind the right hip and sweeps into the front.
-                float angle=flash?Mathf.Lerp(2.4f,-.22f,u):Mathf.Lerp(-1.65f,1.65f,u);
-                Vector3 radial=axis*Mathf.Sin(angle)+forward*Mathf.Cos(angle);
-                Vector3 point=cue.position+radial*radius;
-                if(flash)point+=Vector3.up*Mathf.Lerp(-.65f,.12f,u);
-                art.points[i]=point;art.vertices[i*2+1]=point;
-                float feather=.75f+Mathf.PerlinNoise(u*16,1.3f)*.4f;
-                art.vertices[i*2]=point-radial*(flash?.62f:.42f)*envelope*feather;
-                art.colors[i*2]=new Color(.003f,.001f,.006f,fade*.95f*envelope);
-                art.colors[i*2+1]=new Color(.012f,.001f,.004f,fade*.98f*envelope);
+                bladeWake=new Material(Resources.Load<Shader>("Trial/VFX/BladeWake"));
+                slipstream=new Material(bladeWake);
+                slipstream.EnableKeyword("WAKE_MIST");
+            }
+            refracting=true;
+            if(art.age!=0)return;
+            art.surface.sharedMaterial=bladeWake;
+            art.core.sharedMaterial=art.glow.sharedMaterial=art.filament.sharedMaterial=art.detail.sharedMaterial=swordGlowMaterial;
+        }
+
+        void UpdateSakura(SwordArtVisual art)
+        {
+            BindSteel(art);
+            float t=art.age/art.duration,fade=(1-t)*(1-t);
+            Vector3 from=art.cue.position,to=art.cue.end;
+            Vector3 forward=(to-from).normalized,side=Vector3.Cross(Vector3.up,forward).normalized;
+            // A single receding cut through the actual dash, with a torn skirt of air below it.
+            for(int i=0;i<=64;i++)
+            {
+                float u=i/64f,e=CrescentEnvelope(u);
+                Vector3 point=Vector3.Lerp(from,to,Mathf.Lerp(t*.68f,1,u))+
+                    side*(u-.5f)*.48f+Vector3.up*(u-.55f)*.40f;
+                Vector3 drift=side*(.35f+.21f*Mathf.Sin(u*9+t*6))+Vector3.up;
+                float width=e*(.32f+t*.85f);
+                art.points[i]=point;
+                art.vertices[2*i]=point-drift*width*.82f;
+                art.vertices[2*i+1]=point+drift*width*.18f;
+                art.colors[2*i]=art.colors[2*i+1]=new Color(.85f,.77f,.67f,t);
             }
             if(!UploadSwordMesh(art))return;
-            PaintLine(art.core,art.points,Color.white,flash?.052f:.032f,fade);
-            PaintLine(art.glow,art.points,new Color(1,1,1,.30f),flash?.22f:.15f,fade);
-            art.filament.enabled=art.cue.style>0;art.detail.enabled=false;
-            if(art.cue.style>0)
+            PaintLine(art.core,art.points,new Color(1,.95f,.84f),.022f,fade);
+            PaintLine(art.glow,art.points,new Color(.85f,.86f,.82f,.19f),.105f,fade);
+            art.filament.enabled=false;
+            InitializeSlipstream(art);
+            art.wakeSurface.enabled=true;
+            for(int row=0;row<WakeRows;row++)
             {
-                for(int i=0;i<65;i++)
+                float across=row/(float)(WakeRows-1)*2-1;
+                for(int i=0;i<=64;i++)
                 {
-                    float u=i/64f,wave=Mathf.Sin(u*Mathf.PI*(art.cue.style==4?6:art.cue.style==2?10:3)-t*5);
-                    art.points[i]+=-forward*.12f+Vector3.up*wave*(art.cue.style==4?.26f:.10f);
+                    float u=i/64f,noise=Mathf.PerlinNoise(u*12,across*3+t*4);
+                    int index=row*65+i;
+                    Vector3 spread=side*(across*(.25f+t*1.3f))+Vector3.up*(.22f+noise*.68f);
+                    art.wakeVertices[index]=Vector3.Lerp(from,to,u)+spread-Vector3.up*.95f;
+                    float opacity=fade*CrescentEnvelope(u)*(1-across*across);
+                    art.wakeColors[index]=new Color(.78f,.73f,.67f,opacity);
                 }
-                PaintLine(art.filament,art.points,Color.white,.012f,fade*.7f);
             }
-            if(art.age>=art.nextEmber)
-            {art.nextEmber=art.age+.08f;InkBloom(cue.position+forward*1.8f,-forward*.4f,flash?1:.55f);}
+            art.wakeMesh.vertices=art.wakeVertices;art.wakeMesh.colors=art.wakeColors;art.wakeMesh.RecalculateBounds();
         }
+
+        bool refracting;
         void DragonHead(SwordArtVisual art,float t,Vector3 hand,float scale,float fade)
         {
             Vector3 head=TrialParryFlight.Point(art.cue.cue,art.cue.position,art.cue.end,hand,t,art.cue.amount);
@@ -424,6 +429,7 @@ namespace TomorinTrial
         }
         void TickSwordArtEffects()
         {
+            refracting=false;
             foreach(var art in swordArts)
             {
                 if(art==null || !art.root.gameObject.activeSelf)continue;
@@ -433,6 +439,16 @@ namespace TomorinTrial
                 UpdateArt(art);
                 if(TrialGraphicsBudget.Performance)art.glow.enabled=false;
             }
+            if(bladeWake)
+            {
+                bool lens=refracting && !Application.isMobilePlatform && !TrialGraphicsBudget.Performance && !InkMainMenu.ReducedMotion;
+                if(lens!=bladeWake.IsKeywordEnabled("WAKE_REFRACTION"))
+                {
+                    game.CameraRig.SetBladeRefraction(lens);
+                    if(lens)bladeWake.EnableKeyword("WAKE_REFRACTION");else bladeWake.DisableKeyword("WAKE_REFRACTION");
+                    if(lens)slipstream.EnableKeyword("WAKE_REFRACTION");else slipstream.DisableKeyword("WAKE_REFRACTION");
+                }
+            }
         }
         public void ClearSwordArts(TrialPlayer owner)
         {
@@ -440,6 +456,6 @@ namespace TomorinTrial
             if(owner.Weapon)owner.Weapon.gameObject.SetActive(true);
         }
         void DisposeSwordArtEffects()
-        {DisposeSwordPalette();foreach(var art in swordArts)if(art!=null){if(art.mesh)Destroy(art.mesh);if(art.wakeMesh)Destroy(art.wakeMesh);}if(dragonHeadMesh)Destroy(dragonHeadMesh);if(swordGlowMaterial)Destroy(swordGlowMaterial);if(swordGlowTexture)Destroy(swordGlowTexture);if(crimsonEdgeMaterial)Destroy(crimsonEdgeMaterial);if(crimsonGlowMaterial)Destroy(crimsonGlowMaterial);}
+        {if(bladeWake)Destroy(bladeWake);if(slipstream)Destroy(slipstream);DisposeSwordPalette();foreach(var art in swordArts)if(art!=null){if(art.mesh)Destroy(art.mesh);if(art.wakeMesh)Destroy(art.wakeMesh);}if(dragonHeadMesh)Destroy(dragonHeadMesh);if(swordGlowMaterial)Destroy(swordGlowMaterial);if(crimsonEdgeMaterial)Destroy(crimsonEdgeMaterial);if(crimsonGlowMaterial)Destroy(crimsonGlowMaterial);}
     }
 }

@@ -28,9 +28,7 @@ namespace TomorinTrial
             swordReturnOrigin=flight.origin;
             if(Physics.Raycast(destination+Vector3.up*2,Vector3.down,out var floor,6,1,QueryTriggerInteraction.Ignore))destination.y=floor.point.y;
             else destination.y=before.y;
-            var offset=destination-before;float distance=offset.magnitude;
-            if(distance>.001f && Physics.CapsuleCast(before+Vector3.up*(motor.radius+.05f),before+Vector3.up*(motor.height-motor.radius),motor.radius,offset.normalized,out var wall,distance,1,QueryTriggerInteraction.Ignore))destination=before+offset.normalized*Mathf.Max(0,wall.distance-.05f);
-            game.Effects.Afterimage(this);Teleport(destination);swordReturnStart=transform.position;
+            game.Effects.Afterimage(this);Teleport(ClipWorldBlink(destination));swordReturnStart=transform.position;
             parryFlights.RemoveAll(f=>f.cue==TrialCombatCue.SpiralSword);replicaSwordUntil=0;
             parryReadyUntil=parryDodgeUntil=blinkReadyUntil=0;
             ClearCombatHold();game.Effects.ResumeSwordReturn();ClearAttackInputs();attackGuardLatch=true;chainUntil=weaveUntil=0;weavePending=false;
@@ -53,11 +51,8 @@ namespace TomorinTrial
             Vector3 destination=Vector3.Lerp(swordReturnStart,swordReturnOrigin,progress);
             // Sweep world geometry explicitly: the slash passes through enemy
             // hitboxes, while a wall still stops both movement and damage.
-            Vector3 offset=destination-before;float distance=offset.magnitude;
-            if(distance>.001f && Physics.CapsuleCast(before+Vector3.up*(motor.radius+.05f),before+Vector3.up*(motor.height-motor.radius),motor.radius,offset.normalized,out var wall,distance,1,QueryTriggerInteraction.Ignore))destination=before+offset.normalized*Mathf.Max(0,wall.distance-.05f);
-            Teleport(destination);
+            Teleport(ClipWorldBlink(destination));
             if(moving || Progress<=.72f)SwordSegment(before+Vector3.up,transform.position+Vector3.up,.85f,95,70,struck);
-            if(trail)trail.emitting=Progress<.7f;
             return true;
         }
     }

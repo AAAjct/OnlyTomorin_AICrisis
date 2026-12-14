@@ -76,7 +76,7 @@ namespace TomorinTrial
                 if(travel>0 && !Physics.SphereCast(transform.position+Vector3.up,.5f,delta.normalized,out _,travel,1,QueryTriggerInteraction.Ignore))
                 {anonDashRemaining=travel;anonDashDirection=delta.normalized;game.Effects.DodgeWake(transform.position,anonDashDirection,TrialChampionCatalog.Color(Kind));}
             }
-            game.Effects.SignatureGlyph(transform.position,Kind,1.05f,MoveIndex);
+            if(!IsRemnant)game.Effects.SignatureGlyph(transform.position,Kind,1.05f,MoveIndex);
         }
         float anonDashRemaining;
         Vector3 anonDashDirection;
@@ -90,7 +90,7 @@ namespace TomorinTrial
             if(Kind==ChampionKind.NuoNuo && WindingUp)
                 SafeTacticalStep(Vector3.Cross(Vector3.up,heading)*orbitSide,1.6f,dt);
             // The relay blade position is locked for the next strike, which retains its own windup.
-            if(Kind==ChampionKind.Anon && MoveIndex==9 && beat>0 && WindingUp && Age-(Move.windup+(beat-1)*Move.interval)<dt*1.2f)
+            if(Kind==ChampionKind.Anon && MoveIndex==9 && beat>0 && WindingUp && BeatAge<dt*1.2f)
             {
                 foreach(var h in hazards)if(h.active && h.kind==ChampionHazardKind.Blade)
                 {
@@ -137,20 +137,15 @@ namespace TomorinTrial
                 }
                 game.Effects.Sound("warning",aim,.85f);return true;
             }
-            if(Kind==ChampionKind.Taffy)
+            if(Kind==ChampionKind.Taffy && MoveIndex==15)
             {
-                // Air slots become distinct gun tactics, never the same replacement slide volley.
-                if(MoveIndex==4 || MoveIndex==15)
+                const int count=5;
+                for(int i=0;i<count;i++)
                 {
-                    int count=MoveIndex==4?2:5;
-                    for(int i=0;i<count;i++)
-                    {
-                        Vector3 p=ClampArena(aim+Vector3.Cross(Vector3.up,heading)*(i-(count-1)*.5f)*2.7f,2);
-                        var h=SpawnSpecial(MoveIndex==4?ChampionHazardKind.Turret:ChampionHazardKind.Mine,p+Vector3.up*(MoveIndex==4?.6f:.08f),Vector3.zero,MoveIndex==4?.6f:1.7f,MoveIndex==4?4.8f:5.0f,Move.damage*.8f);
-                        if(h!=null){h.endpoint=aim+Vector3.up;h.aux=MoveIndex==4?1:0;}
-                    }
-                    return true;
+                    Vector3 p=ClampArena(aim+Vector3.Cross(Vector3.up,heading)*(i-(count-1)*.5f)*2.7f,2);
+                    SpawnSpecial(ChampionHazardKind.Mine,p+Vector3.up*.08f,Vector3.zero,1.7f,5,Move.damage*.8f);
                 }
+                return true;
             }
             if(Kind==ChampionKind.Penguin)
             {
@@ -182,9 +177,9 @@ namespace TomorinTrial
                     return true;
                 }
             }
-            if(IsRemnant && (MoveIndex==4 || MoveIndex==7 || MoveIndex==10 || MoveIndex==12))
+            if(IsRemnant && (MoveIndex==4 || MoveIndex==10 || MoveIndex==12))
             {
-                int count=MoveIndex==7?1:MoveIndex==4?3:5;
+                int count=MoveIndex==4?3:5;
                 for(int i=0;i<count;i++)
                 {
                     Vector3 dir=Quaternion.AngleAxis(i*180f/count+beat*37,Vector3.up)*heading;
@@ -194,6 +189,47 @@ namespace TomorinTrial
                 return true;
             }
             return false;
+        }
+        float HarborCurrentHalfWidth=>game.Level==TrialLevel.Taffy?TrialWorld.HarborHalfWidth:24;
+        bool InHarborCurrent(Vector3 point,int pulse)
+        {
+            return point.z>=1 && point.z<=49 && Mathf.Abs(point.x)<=HarborCurrentHalfWidth &&
+                (Mathf.Abs(point.x)<TrialWorld.HarborLaneEdge)==(pulse%2==1);
+        }
+        void ContactHarborCurrent()
+        {
+            game.Effects.Sound("heavy",transform.position,.85f);
+            foreach(var target in Targets)
+            {
+                if(!target || !target.Alive || !InHarborCurrent(target.transform.position,beat) ||
+                    !target.OverlapsAttackHeight(0,1.2f))continue;
+                target.ReceiveHazardHit(fighter,Move.damage,40,true,transform.position-target.transform.position);
+            }
+        }
+        void DrawHarborCurrent()
+        {
+            bool active=WindingUp;
+            bool impact=Attacking && beat>0 && Age-Move.ImpactAt(beat-1)<.12f;
+            int pulse=impact?beat-1:beat;
+            bool outer=pulse%2==0;
+            warning.enabled=active || impact;
+            innerWarning.enabled=warning.enabled && outer;
+            charge.enabled=trace.enabled=false;
+            if(!warning.enabled)return;
+            Color tint=impact?new Color(1,.95f,.77f):Color.Lerp(new Color(1,.22f,.16f),new Color(1,.67f,.22f),WarningProgress);
+            float edge=TrialWorld.HarborLaneEdge;
+            DrawHarborLane(warning,outer?-HarborCurrentHalfWidth:-edge,outer?-edge:edge,tint,impact);
+            if(outer)DrawHarborLane(innerWarning,edge,HarborCurrentHalfWidth,tint,impact);
+        }
+        static void DrawHarborLane(LineRenderer line,float left,float right,Color tint,bool impact)
+        {
+            line.positionCount=5;line.widthMultiplier=impact?.42f:.17f;
+            line.startColor=line.endColor=tint;
+            line.SetPosition(0,new Vector3(left,.09f,1));
+            line.SetPosition(1,new Vector3(left,.09f,49));
+            line.SetPosition(2,new Vector3(right,.09f,49));
+            line.SetPosition(3,new Vector3(right,.09f,1));
+            line.SetPosition(4,new Vector3(left,.09f,1));
         }
         static readonly int[] MoonCount={2,2,3,3,2,4,3,3,1,5,2,3,2,8,6,8};
         Vector3 MoonFormation(int i,int count,Vector3 side)
@@ -341,6 +377,7 @@ namespace TomorinTrial
         {
             if(h.kind<ChampionHazardKind.SwordRain)return false;
             bool active=h.age>=h.aux;
+            if(h.kind==ChampionHazardKind.FeatherCut)h.line.enabled=active && h.age<h.aux+.3f;
             Color tint=TrialChampionCatalog.Color(Kind);
             h.line.startColor=active?Color.Lerp(tint,Color.white,.65f):tint;
             h.line.endColor=h.line.startColor;h.line.widthMultiplier=active?.20f:.06f;

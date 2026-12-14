@@ -13,7 +13,12 @@ namespace TomorinTrial
         UnityEngine.UI.Text captionText;
         UnityEngine.UI.Selectable selectable;
         bool pointerOver, selected, pressed;
-        float amount;
+        float amount, press, entryTime;
+        CanvasGroup entry;
+        AudioSource chime;
+        bool wasFocused;
+        [SerializeField, HideInInspector] internal float EntryDelay;
+        [HideInInspector] public bool TitleEntry;
         public bool PreserveLayout {get;set;}
         internal bool Emphasized { get; set; }
         internal bool FlatBackground { get; set; }
@@ -46,27 +51,78 @@ namespace TomorinTrial
             if(!prefix && !PreserveLayout)foreach(var label in GetComponentsInChildren<UnityEngine.UI.Text>(true))if(label!=captionText){prefix=label;break;}
             if(prefix){prefix.fontSize=12;prefix.rectTransform.anchoredPosition=new Vector2(10,0);prefix.rectTransform.sizeDelta=new Vector2(30,rect.sizeDelta.y);}
             baseTint=new Color(.065f,.08f,.08f);hoverTint=new Color(.61f,.18f,.13f);
+            if(TitleEntry && captionText)
+            {
+                captionText.font=CyberMenu.Brush;
+                captionText.fontSize=36;
+                wash.sprite=null;
+                wash.color=Color.clear;
+                brush.rectTransform.offsetMin=new Vector2(0,0);
+                brush.rectTransform.offsetMax=new Vector2(0,0);
+                captionText.alignment=TextAnchor.MiddleCenter;
+                caption.anchoredPosition=Vector2.zero;caption.sizeDelta=rect.sizeDelta;
+                baseTint=new Color(.93f,.915f,.85f);
+                ((InkButtonWash)brush).TitleGlow=true;
+            }
             amount=0;Apply();
         }
         void Awake(){captionText=caption?caption.GetComponent<UnityEngine.UI.Text>():null;selectable=GetComponent<UnityEngine.UI.Selectable>();}
-        void OnDisable(){pointerOver=selected=pressed=false;amount=0;Apply();}
+        internal void BindTitle(AudioSource sound)
+        {
+            if(!TitleEntry)return;
+            chime=sound;
+            baseTint=captionText.color;
+            ((InkButtonWash)brush).TitleGlow=true;
+            entry=gameObject.AddComponent<CanvasGroup>();
+            OnEnable();
+        }
+        void OnEnable()
+        {
+            if(!entry)return;
+            entryTime=-EntryDelay;
+            entry.alpha=InkMainMenu.ReducedMotion?1:0;
+        }
+        void OnDisable(){wasFocused=pointerOver=selected=pressed=false;amount=press=0;Apply();}
         void Update()
         {
-            bool active=(!selectable||selectable.IsInteractable())&&(pointerOver||(selected&&InkMainMenu.NavigationActive));
+            if(entry)
+            {
+                entryTime+=Time.unscaledDeltaTime;
+                entry.alpha=InkMainMenu.ReducedMotion?1:Mathf.SmoothStep(0,1,entryTime/.28f);
+                press=InkMainMenu.ReducedMotion?0:Mathf.MoveTowards(press,pressed?1:0,Time.unscaledDeltaTime*9);
+            }
+            bool active=(!selectable||selectable.IsInteractable())&&pointerOver;
+            if(entry)
+            {
+                bool focused=selectable.IsInteractable() && (InkMainMenu.NavigationActive?selected:pointerOver);
+                if(focused && !wasFocused)chime.PlayOneShot(chime.clip,.55f*TrialPreferences.AudioLevel(0));
+                wasFocused=focused;
+                active=focused;
+            }
             float target=active?1:0;
-            amount=InkMainMenu.ReducedMotion?target:Mathf.MoveTowards(amount,target,Time.unscaledDeltaTime*9);
+            amount=InkMainMenu.ReducedMotion?target:Mathf.MoveTowards(amount,target,Time.unscaledDeltaTime*(TitleEntry && !active?5.5f:9));
             Apply();
         }
         void Apply()
         {
             bool enabled=!selectable||selectable.IsInteractable();
             var paper=new Color(.98f,.965f,.925f);
+            if(TitleEntry && wash && captionText)
+            {
+                float focus=selected && InkMainMenu.NavigationActive?1:Mathf.SmoothStep(0,1,amount);
+                captionText.color=Color.Lerp(baseTint,new Color(1,.82f,.47f),focus);
+                brush.color=new Color(1,.83f,.49f,focus);
+                brush.rectTransform.localScale=new Vector3(.28f+.72f*focus,1,1);
+                float zoom=InkMainMenu.ReducedMotion?1:1+.07f*focus-.09f*press;
+                caption.localScale=Vector3.one*zoom;
+                return;
+            }
             if(FlatBackground)
             {
                 bool focused=enabled && selected && InkMainMenu.NavigationActive;
                 bool hover=enabled && pointerOver && !InkMainMenu.NavigationActive;
                 Color fill=!enabled?new Color(.15f,.14f,.12f,.035f):Emphasized?hoverTint:
-                    focused?new Color(.77f,.88f,.96f):hover?new Color(.88f,.87f,.82f):Color.clear;
+                    hover?new Color(.88f,.87f,.82f):Color.clear;
                 if(pressed && enabled)fill=Color.Lerp(fill,new Color(.15f,.22f,.29f),.14f);
                 if(brush)brush.enabled=false;
                 if(wash)wash.color=fill;
@@ -94,14 +150,14 @@ namespace TomorinTrial
                 brush.color=fill;
                 if(FlatBackground && wash)wash.color=fill;
             }
-            if(captionText)captionText.color=enabled?Color.Lerp(baseTint,paper,Emphasized?1:amount):new Color(.35f,.36f,.34f,.45f);
+            if(captionText)captionText.color=enabled?Color.Lerp(selected && InkMainMenu.NavigationActive?(TitleEntry?new Color(1,.61f,.24f):hoverTint):baseTint,paper,Emphasized?1:amount):new Color(.35f,.36f,.34f,.45f);
             if(prefix)prefix.color=Color.Lerp(new Color(.36f,.38f,.35f,.75f),new Color(.98f,.965f,.925f,.7f),amount);
         }
         public void OnPointerEnter(PointerEventData e){pointerOver=true;}
         public void OnPointerExit(PointerEventData e){pointerOver=false;pressed=false;}
         public void OnSelect(BaseEventData e){selected=true;}
         public void OnDeselect(BaseEventData e){selected=false;pressed=false;}
-        public void OnPointerDown(PointerEventData e){pressed=true;}
+        public void OnPointerDown(PointerEventData e){pressed=true;if(entry && !InkMainMenu.ReducedMotion)press=1;}
         public void OnPointerUp(PointerEventData e){pressed=false;}
     }
 }

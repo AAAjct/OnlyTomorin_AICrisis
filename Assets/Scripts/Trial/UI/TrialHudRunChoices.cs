@@ -73,19 +73,21 @@ namespace TomorinTrial
             if(partyWaiting)partyWaiting.gameObject.SetActive(waiting);
             if(choosing && !boonPanel)
             {
-                var overlay=Panel("Choose a run boon",root,Vector2.zero,Vector2.zero,Vector2.zero,new Color(.015f,.025f,.035f,.88f));
+                var overlay=Panel("Choose a run boon",root,Vector2.zero,Vector2.zero,Vector2.zero,new Color(.015f,.025f,.035f,.62f));
                 overlay.anchorMax=Vector2.one;overlay.offsetMin=overlay.offsetMax=Vector2.zero;overlay.GetComponent<UnityEngine.UI.Image>().raycastTarget=true;boonPanel=overlay.gameObject;
-                var card=Panel("Three choices",overlay,new Vector2(.5f,.5f),new Vector2(-570,230),new Vector2(1140,460),black);
-                Label("Boon heading",card,"入庭机缘 · 三选一",new Vector2(0,1),new Vector2(35,-25),new Vector2(1070,55),36,gold);
-                boonDescription=Label("Boss boon",card,"",new Vector2(0,1),new Vector2(35,-87),new Vector2(1070,55),19,ivory);
+                var card=Panel("Three choices",overlay,new Vector2(0,.5f),new Vector2(0,450),new Vector2(664,900),black);
+                card.pivot=new Vector2(0,.5f);card.anchoredPosition=Vector2.zero;
+                card.localScale=Vector3.one*Mathf.Min(1,root.rect.width/690,root.rect.height/780);
+                Panel("Seal",card,new Vector2(0,1),new Vector2(76,-166),new Vector2(7,44),new Color(.76f,.15f,.08f));
+                Label("Boon heading",card,"入庭择一",new Vector2(0,1),new Vector2(106,-153),new Vector2(410,70),41,ivory,TextAnchor.MiddleLeft);
+                boonDescription=Label("Boss boon",card,"",new Vector2(0,1),new Vector2(78,-242),new Vector2(520,76),18,gold);
                 for(int i=0;i<3;i++)
                 {
                     int slot=i;
-                    boonButtons[i]=Button("Boon "+i,card,new Vector2(35+i*365,-180),new Vector2(340,220),"",()=>{
+                    boonButtons[i]=Button("Boon "+i,card,new Vector2(72,-347-i*128),new Vector2(524,128),"",()=>{
                         var player=game.Player;game.SelectRunBoon(slot==0?player.OfferA:slot==1?player.OfferB:player.OfferC);
                     });
-                    var label=boonButtons[i].GetComponentInChildren<UnityEngine.UI.Text>();boonLabels[i]=label;label.fontSize=23;label.alignment=TextAnchor.MiddleCenter;
-                    var r=boonButtons[i].GetComponent<RectTransform>();r.GetComponent<UnityEngine.UI.Image>().color=new Color(.16f,.21f,.23f,.9f);
+                    var label=boonButtons[i].GetComponentInChildren<UnityEngine.UI.Text>();boonLabels[i]=label;label.fontSize=22;label.alignment=TextAnchor.MiddleLeft;
                 }
             }
             if(boonPanel)
@@ -94,17 +96,21 @@ namespace TomorinTrial
                 if(choosing)
                 {
                     Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
+                    if(!boonWasOpen)
+                    {
+                        choiceNavigation=false;
+                        if(EventSystem.current)EventSystem.current.SetSelectedGameObject(null);
+                    }
                     UpdateChoiceFocus(boonButtons);
                     var p=game.Player;
                     if(!boonWasOpen || p.OfferA!=shownOfferA || p.OfferB!=shownOfferB || p.OfferC!=shownOfferC)
                     {
                         shownOfferA=p.OfferA;shownOfferB=p.OfferB;shownOfferC=p.OfferC;
-                        for(int i=0;i<3;i++){var offer=i==0?p.OfferA:i==1?p.OfferB:p.OfferC;boonLabels[i].text=TrialRunBoons.Name(offer)+"\n\n"+TrialRunBoons.Description(offer);}
+                        for(int i=0;i<3;i++){var offer=i==0?p.OfferA:i==1?p.OfferB:p.OfferC;boonLabels[i].text=TrialRunBoons.Name(offer)+"\n<size=17>"+TrialRunBoons.Description(offer)+"</size>";}
                         var lastEnemy=game.Enemies.Count>0?game.Enemies[game.Enemies.Count-1]:null;
                         var fish=lastEnemy?lastEnemy.Boss:null;
-                        boonDescription.text=game.IsChampionStage?TrialChampionCatalog.Lesson(game.Level):"本局 Boss 增益："+TrialRunBoons.BossName(fish?fish.Boon:TrialBossBoon.None)+"\n增益仅作用于本次挑战，竞技场不启用。";
+                        boonDescription.text=game.IsChampionStage?TrialChampionCatalog.Lesson(game.Level):fish?"司潮者　"+TrialRunBoons.BossName(fish.Boon):"";
                     }
-                    if(!boonWasOpen && EventSystem.current)boonButtons[0].Select();
                 }
             }
             boonWasOpen=choosing;

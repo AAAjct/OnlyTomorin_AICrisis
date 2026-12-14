@@ -21,7 +21,7 @@ namespace TomorinTrial
                 float y = bounds.yMin + py * bounds.height;
                 float size = i % 5 == 0 ? 4.3f : 1.2f + i % 3;
                 float alpha = Mathf.Sin(py * Mathf.PI) * (.10f + (i % 5) * .025f);
-                var tint = i % 5 == 0 ? new Color(.61f, .16f, .10f, alpha * 1.7f) : new Color(.12f, .14f, .13f, alpha);
+                var tint = i % 5 == 0 ? new Color(.99f, .25f, .05f, alpha * 2.4f) : new Color(1, .72f, .32f, alpha * 1.9f);
                 var point = new Vector2(x, y); float angle = time * .25f + seed;
                 var a = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * size;
                 var b = new Vector2(-a.y, a.x) * .45f;

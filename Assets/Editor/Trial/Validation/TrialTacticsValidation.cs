@@ -9,6 +9,7 @@ using UnityEngine.SceneManagement;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialTacticsValidation
     {
         public static string Status {get;private set;}="Idle";
@@ -100,7 +101,9 @@ namespace TomorinTrial.Editor
                         enemy.ResetFighter();enemy.Teleport(new Vector3(0,0,32));game.Player.Restore(new Vector3(0,0,25));
                         Set(game.Player,"Health",100000f);enemy.Tick(.001f);brain.BeginMove(i);
                         float duration=brain.Move.Duration;
-                        for(float t=0;t<duration+.04f;t+=.033f)brain.Tick(.033f);
+                        // A branch may start one full follow-up before regrouping.
+                        duration+=3.6f;
+                        for(float t=0;t<duration+.04f && brain.Attacking;t+=.033f)brain.Tick(.033f);
                         Check(!brain.Attacking && brain.Regrouping,"Remnant full move "+i+" runs to completion and regroups");
                     }
                     game.Player.Restore(new Vector3(0,0,25));game.Player.ReceiveHit(enemy,10000,0,true);

@@ -6,6 +6,7 @@ using UnityEngine;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialRunValidation
     {
         static readonly List<string> passed=new List<string>();

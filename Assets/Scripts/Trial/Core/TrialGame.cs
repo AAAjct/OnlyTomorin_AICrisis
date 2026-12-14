@@ -15,9 +15,12 @@ namespace TomorinTrial
         [SerializeField] GameObject deepSeekModel;
         [SerializeField] GameObject naiWaModel;
         [SerializeField] TrialLevel initialLevel;
+        [SerializeField] TrialWorld scenery;
+        [SerializeField] Transform townStart;
+        [SerializeField] GameObject networkCourt;
+        bool InTown=>townStart && !TrialNetworkManager.SessionActive;
+        Vector3 WorldStart=>InTown?townStart.position:TrialWorld.PierStart;
         [SerializeField] GameObject[] championModels;
-        [SerializeField] GameObject championGun;
-        public GameObject ChampionGun=>championGun;
         public bool IsChampionStage=>TrialChampionCatalog.IsChampion(Level);
         [SerializeField] Font uiFont;
         public Font UiFont => uiFont;
@@ -56,30 +59,50 @@ namespace TomorinTrial
         public bool IsArena => Level==TrialLevel.Arena;
         public int PartySize { get; private set; } = 1;
         public float EnemyDamageScale => TrialDifficultySettings.DamageScale(Difficulty)*(1+Mathf.Min(.25f,.06f*(PartySize-1)));
-        public Vector3 Checkpoint { get; private set; } = new Vector3(0,0,-21);
+        public Vector3 Checkpoint { get; private set; } = TrialWorld.PierStart;
         readonly List<TrialEnemy> enemies=new List<TrialEnemy>();
-        float restCooldown;
         bool previousBackground;
         bool networkDriven;
 
-        void Awake(){Ready=false;enemies.Clear();}
-
-        void Start()
+        void Awake()
         {
-            if(!tomorinModel || !deepSeekModel || !naiWaModel){Debug.LogError("Trial scene requires Tomorin, DeepSeek and NaiWa FBX references.",this);enabled=false;return;}
-            AudioListener.volume=PlayerPrefs.GetFloat("Ink.Volume",.7f);
-            InkMainMenu.SetReducedMotion(PlayerPrefs.GetInt("Ink.ReducedMotion",0)==1);
+#if UNITY_EDITOR
+            var preview=transform.Find("OpeningPreview");
+            if(preview)preview.gameObject.SetActive(false);
+#endif
+            Ready=false;enemies.Clear();
+        }
+
+        System.Collections.IEnumerator Start()
+        {
+            if(!tomorinModel || !deepSeekModel || (initialLevel!=TrialLevel.BigFish && !naiWaModel)){Debug.LogError("Trial scene requires Tomorin, DeepSeek and NaiWa FBX references.",this);enabled=false;yield break;}
+            AudioListener.volume=TrialSave.GetFloat("Ink.Volume",.7f);
+            InkMainMenu.SetReducedMotion(TrialSave.GetInt("Ink.ReducedMotion",0)==1);
             previousBackground=Application.runInBackground;Application.runInBackground=true;
             Level=initialLevel;
             Difficulty=TrialNetworkManager.SessionActive && TrialNetworkManager.Current?TrialNetworkManager.Current.SelectedDifficulty:TrialDifficultySettings.Solo;
+            if(Level==TrialLevel.BigFish)Checkpoint=WorldStart;
             if(IsChampionStage || IsRunStage)Checkpoint=Level==TrialLevel.Anon?TrialWorld.TerraceCheckpoint:new Vector3(0,0,8);
-            World=new TrialWorld();World.Build(transform,surfaceShader,skyShader,Level);
+            var curtain=InkMainMenu.AutoStartTrial && !TrialNetworkManager.SessionActive ? InkMainMenu.WorldCurtain() : null;
+            if(curtain)Time.timeScale=0;
+            World=scenery;
+            if(World?.Root==null){World=new TrialWorld();World.Build(transform,surfaceShader,skyShader,Level);}
+            else World.PrepareScene();
+            if(networkCourt)
+            {
+                networkCourt.SetActive(!InTown);
+                townStart.parent.gameObject.SetActive(InTown);
+            }
+            World.FinishSurfaces(InTown);
+            if(curtain)yield return null;
             Input=gameObject.AddComponent<TrialInput>();Input.Initialize(inputActions);
             Player=new GameObject("Tomorin").AddComponent<TrialPlayer>();Player.transform.SetParent(transform,false);Player.transform.position=Checkpoint;Player.Initialize(this,tomorinModel,TrialAppearance.Saved);
-            var camera=Camera.main;if(!camera){var obj=new GameObject("Main Camera");obj.tag="MainCamera";camera=obj.AddComponent<Camera>();}
+            var camera=Camera.main;if(!camera){var obj=new GameObject("MainCamera");obj.tag="MainCamera";camera=obj.AddComponent<Camera>();}
             if(!camera.GetComponent<AudioListener>())camera.gameObject.AddComponent<AudioListener>();
-            CameraRig=camera.gameObject.AddComponent<TrialCamera>();CameraRig.Initialize(Player);
+            CameraRig=camera.gameObject.AddComponent<TrialCamera>();CameraRig.Initialize(Player,InTown);
             Effects=gameObject.AddComponent<TrialEffects>();Effects.Initialize(this);
+            if(InTown)townStart.parent.gameObject.AddComponent<TrialTownRain>().Initialize(Player);
+            if(curtain)yield return null;
             if(IsRunStage){Run=new TrialEndlessRun(this);GateOpen=true;World.Gate.SetActive(false);World.ArenaEntrance.SetActive(true);Player.Restore(Checkpoint);}
             else if(IsChampionStage)
             {
@@ -87,12 +110,41 @@ namespace TomorinTrial
                 else SpawnChampion(Level==TrialLevel.Remnant?ChampionKind.Remnant:Level==TrialLevel.Anon?ChampionKind.Anon:Level==TrialLevel.Taffy?ChampionKind.Taffy:Level==TrialLevel.Penguin?ChampionKind.Penguin:ChampionKind.YaYa,Level==TrialLevel.Anon?TrialWorld.TerraceBossSpawn:new Vector3(0,0,32));
                 GateOpen=true;
             }
-            else {Spawn(new Vector3(-3.7f,0,-5),false);Spawn(new Vector3(4.4f,0,3.0f),false);Spawn(new Vector3(-2.5f,0,11),false);Spawn(new Vector3(0,0,27),true);}
+            else
+            {
+                World.Gate.SetActive(false);World.ArenaEntrance.SetActive(false);
+                if(!InTown)Spawn(new Vector3(0,0,27),true);
+            }
             SetPartySize(PartySize);
             Hud=gameObject.AddComponent<TrialHud>();Hud.Initialize(this);
-            Mode=TrialMode.Title;SetCursor(false);Ready=true;
-            StartCoroutine(ReleaseUnusedLevelAssets());
-            if(InkMainMenu.AutoStartTrial){InkMainMenu.AutoStartTrial=false;StartTrial();}
+            Mode=TrialMode.Title;SetCursor(false);
+            if(!TrialNetworkManager.SessionActive && WorldSave.Pending != null)
+            {
+                RestoreWorld(WorldSave.Pending);
+                WorldSave.Pending = null;
+            }
+            if(Level!=TrialLevel.BigFish)StartCoroutine(ReleaseUnusedLevelAssets());
+            else deepSeekModel=null;
+            if(curtain)
+            {
+                yield return null;
+                yield return null;
+                Input.SuppressCombat();
+                StartCoroutine(RevealWorld(curtain));
+            }
+            Ready=true;
+            if(InkMainMenu.AutoStartTrial || Level==TrialLevel.BigFish && !TrialNetworkManager.SessionActive){InkMainMenu.AutoStartTrial=false;StartTrial();}
+        }
+
+        System.Collections.IEnumerator RevealWorld(CanvasGroup curtain)
+        {
+            for(float t=0;t<1;)
+            {
+                t=Mathf.Min(1,t+Mathf.Min(Time.unscaledDeltaTime,1f/30)*(InkMainMenu.ReducedMotion?10:3));
+                curtain.alpha=1-Mathf.SmoothStep(0,1,t);
+                yield return null;
+            }
+            Destroy(curtain.gameObject);
         }
 
         System.Collections.IEnumerator ReleaseUnusedLevelAssets()
@@ -101,7 +153,7 @@ namespace TomorinTrial
             if(IsRunStage)yield break;
             // Runtime actors retain their own meshes/materials. Companions still need Tomorin.
             if(championModels!=null)System.Array.Clear(championModels,0,championModels.Length);
-            deepSeekModel=null;naiWaModel=null;championGun=null;
+            deepSeekModel=null;naiWaModel=null;
             yield return null;
             yield return Resources.UnloadUnusedAssets();
         }
@@ -135,7 +187,7 @@ namespace TomorinTrial
             else
             {
                 foreach(var enemy in enemies)enemy.gameObject.SetActive(true);
-                Hud.Notify(IsRunStage?TrialChampionCatalog.LevelName(Level):IsChampionStage?TrialChampionCatalog.Lesson(Level):"庭院 · 先击败守卫，再挑战大肥鱼",5);
+                if(IsRunStage || IsChampionStage)Hud.Notify(IsRunStage?TrialChampionCatalog.LevelName(Level):TrialChampionCatalog.Lesson(Level),5);
             }
             CameraRig.Snap();
         }
@@ -198,20 +250,31 @@ namespace TomorinTrial
         public void SealArena()
         {
             if(World.ArenaEntrance.activeSelf)return;
+            if(Level==TrialLevel.BigFish)
+            {
+                GateOpen=true;Checkpoint=new Vector3(0,0,19);
+                BeginFishEntrance();
+            }
             if(IsChampionStage || IsRunStage){World.ArenaEntrance.SetActive(true);return;}
             if(TrialNetworkManager.SessionActive)
             {
                 int index=0;
                 foreach(var actor in TrialNetworkManager.Current.Players)
-                    if(actor && actor.Alive && Vector3.ProjectOnPlane(actor.transform.position-new Vector3(0,0,25),Vector3.up).magnitude>8.7f)
+                    if(actor && actor.Alive && Vector3.ProjectOnPlane(actor.transform.position-TrialWorld.BasinCenter,Vector3.up).magnitude>19.8f)
                         actor.Teleport(ArenaSpawn(index++));
+            }
+            else if(Player.Alive && Vector3.ProjectOnPlane(Player.transform.position-TrialWorld.BasinCenter,Vector3.up).sqrMagnitude>19.8f*19.8f)
+            {
+                Player.Teleport(ArenaSpawn(0));
+                CameraRig.Snap();
             }
             World.ArenaEntrance.SetActive(true);Physics.SyncTransforms();
         }
         public void ApplyNetworkWorld(TrialWorldState state)
         {
             PartySize=Mathf.Max(1,state.partySize);
-            GateOpen=state.gate;DefeatedGuards=state.guards;PlaySeconds=state.seconds;World.Gate.SetActive(!GateOpen);World.ArenaEntrance.SetActive(state.arena);
+            if(Level==TrialLevel.BigFish && !GateOpen && state.gate)BeginFishEntrance();
+            GateOpen=state.gate;DefeatedGuards=state.guards;PlaySeconds=state.seconds;World.Gate.SetActive(!GateOpen && Level!=TrialLevel.BigFish);World.ArenaEntrance.SetActive(state.arena);
             if(state.victory && Mode!=TrialMode.Victory)EnterVictory();
             else if(state.defeat && Mode!=TrialMode.Dead)EnterDefeat();
             else if(!state.victory && !state.defeat && (Mode==TrialMode.Victory || Mode==TrialMode.Dead))StartTrial();
@@ -221,6 +284,7 @@ namespace TomorinTrial
         {
             if(!Ready)return;
             Input.Read();Effects.TickTime();
+            if(FishEntering && Mode==TrialMode.Playing)TickFishEntrance(Time.deltaTime);
             if(HasResult)TickResult();
             if(TrialNetworkManager.SessionActive){networkDriven=true;TrialNetworkManager.Current.TickGame(this);return;}
             // StopClient clears network flags before the menu scene finishes loading.
@@ -233,23 +297,15 @@ namespace TomorinTrial
             // Result screens handle confirmation through their selected UI button.
             if(HasResult)return;
             if(Input.Pause){Pause();return;}
+            if(FishEntering)return;
             if(Input.Upgrade && Player.OpenRunUpgrade())return;
             if(Player.ChoosingBoon){SetCursor(false);return;}
-            float dt=Time.deltaTime;PlaySeconds+=dt;restCooldown-=dt;
+            float dt=Time.deltaTime;PlaySeconds+=dt;
             Player.Tick(dt,Input);
-            if(!Player.Alive || Player.ChoosingBoon)return;
+            if(FishEntering || !Player.Alive || Player.ChoosingBoon)return;
             foreach(var enemy in enemies){enemy.Tick(dt);if(Player.ChoosingBoon || Mode!=TrialMode.Playing)break;}
             if(Run!=null && !Player.ChoosingBoon && Mode==TrialMode.Playing)Run.Tick(dt);
             CameraRig.Look(Input.Look);
-            if(!IsRunStage && Input.Interact && Vector3.Distance(Player.transform.position,World.ShrinePosition)<2.6f && restCooldown<=0)
-            {
-                bool danger=false;foreach(var enemy in enemies)if(enemy.Alive && enemy.Awakened && Vector3.Distance(enemy.transform.position,Player.transform.position)<9)danger=true;
-                if(danger || Level==TrialLevel.Anon && World.ArenaEntrance.activeSelf){Hud.Notify("战斗中无法休息",1.4f);return;}
-                Checkpoint=World.ShrinePosition+new Vector3(1.5f,0,0);
-                Player.Restore(Checkpoint);ResetEnemies();restCooldown=2;
-                Effects.Burst(World.ShrinePosition+Vector3.up,new Color(1,.65f,.20f),50);Effects.Sound("heal",World.ShrinePosition);
-                Hud.Notify("已恢复",1.2f);
-            }
         }
 
         public void StartTrial()
@@ -257,7 +313,7 @@ namespace TomorinTrial
             Mode=TrialMode.Playing;CameraRig.Frozen=false;Input.ResetSprint();Time.timeScale=1;
             Hud.ResetDamageFeedback();
             if(!IsArena && (!TrialNetworkManager.SessionActive || Mirror.NetworkServer.active))
-            {Player.RollRunBoons();var fish=enemies.Count>0?enemies[enemies.Count-1].Boss:null;if(fish && fish.Boon==TrialBossBoon.None)fish.RollBoon();}
+            {Player.RollRunBoons();var fish=enemies.Count>0?enemies[enemies.Count-1].Boss:null;if(fish && Level!=TrialLevel.BigFish && fish.Boon==TrialBossBoon.None)fish.RollBoon();}
             SetCursor(!Player.ChoosingBoon);
         }
         public void FinishBoonChoice(){Input.ResetSprint();Input.SuppressCombat();SetCursor(Mode==TrialMode.Playing);Hud.Notify("获得增益 · "+TrialRunBoons.Name(Player.Boon),2);}
@@ -266,10 +322,13 @@ namespace TomorinTrial
         public void StartBossChallenge()
         {
             RestartTrial();
+            if(InTown)return;
+            if(Level==TrialLevel.BigFish)
+            {
+                Checkpoint=new Vector3(0,0,19);Respawn();return;
+            }
             if(IsRunStage)return;
             if(IsChampionStage){Hud.Notify(TrialChampionCatalog.Lesson(Level),5);return;}
-            for(int i=0;i<3;i++)enemies[i].ReceiveHit(null,10000,100,true);
-            Player.Restore(new Vector3(0,0,19));CameraRig.Snap();
             Hud.Notify("",0);
         }
         public void HandlePauseInput(){if(Hud.SettingsOpen)Hud.CloseSettings();else if(Mode==TrialMode.Paused)Resume();else Pause();}
@@ -277,9 +336,18 @@ namespace TomorinTrial
         public void Resume(){Hud.CloseSettings();Input.ResetSprint();Time.timeScale=1;Mode=TrialMode.Playing;SetCursor(true);}
         public void ReturnToTitle()
         {
-            Time.timeScale=1;
-            if(TrialNetworkManager.SessionActive)TrialNetworkManager.Current.Leave();
-            else UnityEngine.SceneManagement.SceneManager.LoadScene(TrialNetworkManager.MenuScene);
+            if(!Ready)return;
+            if(!TrialNetworkManager.SessionActive && Level==TrialLevel.BigFish && !WorldSave.Write(this,0))
+            {
+                Hud.Notify("保存失败，请重试",3);
+                return;
+            }
+            if(TrialNetworkManager.SessionActive){Time.timeScale=1;TrialNetworkManager.Current.Leave();return;}
+            Ready=false;
+            Mode=TrialMode.Paused;
+            Time.timeScale=0;
+            CameraRig.Frozen=true;
+            StartCoroutine(InkMainMenu.ReturnToMenu(Hud,CameraRig.View));
         }
         public void QuitGame()
         {
@@ -350,11 +418,30 @@ namespace TomorinTrial
         {
             if(TrialNetworkManager.SessionActive)TrialNetworkManager.Current.RetryChallenge();
             else if(Mode!=TrialMode.Dead)RestartTrial();
-            else if(!networkDriven && !ResultInProgress)Respawn();
+            else if(!networkDriven && !ResultInProgress)
+            {
+                if(Level==TrialLevel.BigFish && GateOpen)
+                {
+                    Effects.ClearSpellVisuals();World.ArenaEntrance.SetActive(true);
+                    enemies[^1].ResetFighter();
+                    Player.Restore(new Vector3(0,0,19));Player.transform.rotation=Quaternion.identity;
+                    CameraRig.Snap(true);StartTrial();Hud.Notify("",0);
+                }
+                else Respawn();
+            }
         }
-        public void Respawn(){if(IsRunStage){RestartTrial();return;}Player.Restore(Checkpoint);if(Level==TrialLevel.Anon)Player.transform.rotation=Quaternion.identity;ResetEnemies();CameraRig.Snap(Level==TrialLevel.Anon);StartTrial();Hud.Notify("",0);}
-        public void RestartTrial(){Player.ResetSpellProgress();if(IsRunStage){Effects.ClearSpellVisuals();RestartRun();return;}Checkpoint=Level==TrialLevel.Anon?TrialWorld.TerraceCheckpoint:IsChampionStage?new Vector3(0,0,8):new Vector3(0,0,-21);Deaths=0;PlaySeconds=0;Player.ResetRunBoon();var fish=enemies.Count>0?enemies[enemies.Count-1].Boss:null;if(fish)fish.ClearBoon();Respawn();}
-        void ResetEnemies(){Effects.ClearSpellVisuals();World.ArenaEntrance.SetActive(false);foreach(var enemy in enemies)enemy.ResetFighter();DefeatedGuards=0;GateOpen=IsChampionStage;World.Gate.SetActive(!IsChampionStage);}
+        public void Respawn(){if(IsRunStage){RestartTrial();return;}Player.Restore(Checkpoint);if(Level is TrialLevel.Anon or TrialLevel.BigFish)Player.transform.rotation=Quaternion.identity;ResetEnemies();CameraRig.Snap(Level==TrialLevel.Anon);StartTrial();Hud.Notify("",0);}
+        public void RestartTrial(){Effects.ResetScenery();Player.ResetSpellProgress();if(IsRunStage){Effects.ClearSpellVisuals();RestartRun();return;}Checkpoint=Level==TrialLevel.Anon?TrialWorld.TerraceCheckpoint:IsChampionStage?new Vector3(0,0,8):WorldStart;Deaths=0;PlaySeconds=0;Player.ResetRunBoon();var fish=enemies.Count>0?enemies[enemies.Count-1].Boss:null;if(fish)fish.ClearBoon();Respawn();}
+        void ResetEnemies()
+        {
+            Effects.ClearSpellVisuals();
+            fishTime=-1;
+            bool inWater=Level==TrialLevel.BigFish && Checkpoint.z>16;
+            World.ArenaEntrance.SetActive(inWater);
+            foreach(var enemy in enemies)enemy.ResetFighter();
+            DefeatedGuards=0;GateOpen=IsChampionStage || inWater;
+            World.Gate.SetActive(!GateOpen && Level!=TrialLevel.BigFish);
+        }
         public TrialEnemy NearestEnemy(Vector3 point,float range)
         {
             TrialEnemy found=null;float closest=range*range;

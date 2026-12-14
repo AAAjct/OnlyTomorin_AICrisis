@@ -4,6 +4,7 @@ using Mirror;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace TomorinTrial.Editor
 {
@@ -16,9 +17,6 @@ namespace TomorinTrial.Editor
             var current=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
             if(current.isDirty)throw new System.InvalidOperationException("Save the current scene before generating the start scene.");
             AssetDatabase.Refresh();
-            const string imagePath="Assets/Art/UI/InkStart/InkPenguinLandscape.png";
-            var importer=(TextureImporter)AssetImporter.GetAtPath(imagePath);
-            importer.textureType=TextureImporterType.Default;importer.maxTextureSize=2048;importer.mipmapEnabled=false;importer.textureCompression=TextureImporterCompression.CompressedHQ;importer.wrapMode=TextureWrapMode.Clamp;importer.SaveAndReimport();
             var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
             var camera=new GameObject("Main Camera",typeof(Camera),typeof(AudioListener));camera.tag="MainCamera";camera.GetComponent<Camera>().clearFlags=CameraClearFlags.SolidColor;camera.GetComponent<Camera>().backgroundColor=new Color(.94f,.92f,.86f);
             var networkObject=new GameObject("Mirror · LAN & TCP forwarding");
@@ -26,21 +24,30 @@ namespace TomorinTrial.Editor
             var network=networkObject.AddComponent<TrialNetworkManager>();network.transport=transport;network.maxConnections=4;
             network.autoCreatePlayer=false;network.offlineScene=TrialNetworkManager.MenuScene;network.onlineScene="";network.dontDestroyOnLoad=true;network.runInBackground=true;
             var root=new GameObject("只鹅_智械危机 · Start");var menu=root.AddComponent<InkMainMenu>();
-            const string materialPath="Assets/Art/UI/InkStart/InkLandscape.mat";
-            var material=AssetDatabase.LoadAssetAtPath<Material>(materialPath);
-            if(!material){material=new Material(Shader.Find("Tomorin/Ink Menu"));AssetDatabase.CreateAsset(material,materialPath);}
+            InstallValley(camera.GetComponent<Camera>());
             var data=new SerializedObject(menu);
-            data.FindProperty("artwork").objectReferenceValue=AssetDatabase.LoadAssetAtPath<Texture2D>(imagePath);
             data.FindProperty("inkFont").objectReferenceValue=AssetDatabase.LoadAssetAtPath<Font>("Assets/Art/UI/Fonts/InkKai.ttf");
             data.FindProperty("uiFont").objectReferenceValue=AssetDatabase.LoadAssetAtPath<Font>("Assets/Art/UI/Fonts/InkUI.ttc");
             data.FindProperty("wardrobeModel").objectReferenceValue=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Models/Tomorin/Tomorin.fbx");
-            data.FindProperty("inkMaterial").objectReferenceValue=material;data.ApplyModifiedPropertiesWithoutUndo();
-            menu.BuildVisuals();
+            data.ApplyModifiedPropertiesWithoutUndo();
+            menu.BuildVisuals();menu.LayoutHome();menu.RefreshButtonStyles();
             EditorSceneManager.SaveScene(scene,TrialNetworkManager.MenuScene);
             EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(TrialNetworkManager.MenuScene,true),new EditorBuildSettingsScene(TrialNetworkManager.GameScene,true)}
                 .Concat(EditorBuildSettings.scenes.Where(s=>s.path!=TrialNetworkManager.MenuScene&&s.path!=TrialNetworkManager.GameScene)).ToArray();
             AssetDatabase.SaveAssets();Selection.activeGameObject=root;
             Debug.Log("[InkStart] Menu scene built. Mirror TCP, 4 peers, editable port. Penguin reference integrated.");
+        }
+
+        public static void InstallValley(Camera camera)
+        {
+            camera.transform.SetPositionAndRotation(new Vector3(.1f,.56f,-3.6f), Quaternion.Euler(-9,0,0));
+            camera.fieldOfView=37;
+            camera.farClipPlane=70;
+            var data=camera.GetUniversalAdditionalCameraData();
+            data.renderPostProcessing=true;
+            data.antialiasing=UnityEngine.Rendering.Universal.AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            camera.gameObject.AddComponent<InkWeather>();
+            PrefabUtility.InstantiatePrefab(Resources.Load<GameObject>("UI/ValleyStage"));
         }
 
         public static void Capture(string path,int width=1600,int height=900)

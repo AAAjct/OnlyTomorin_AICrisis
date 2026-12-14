@@ -7,10 +7,11 @@ namespace TomorinTrial
     public struct TrialChampionHazard
     {public Vector3 position,velocity,endpoint;public float age,radius,limit,lifetime,aux;public byte kind;public bool ring,active,unblockable;}
     public struct TrialChampionState
-    {public int move,beat,phase,kills;public byte mobility;public float age,cooldown,mobilityAge,mobilityDuration,respite,guardTime,introAge;public bool introPlayed;public float terraceWindup,terraceRecovery,terracePhase;public bool terraceSide;public Vector3 aim,heading,origin,mobilityDirection;public TrialChampionHazard[] hazards;}
+    {public int move,beat,phase,kills;public byte mobility;public float age,cooldown,mobilityAge,mobilityDuration,respite,guardTime,introAge;public bool introPlayed;public float terraceWindup,terraceRecovery,terracePhase;public bool terraceSide;public byte terraceOutcome;public Vector3 aim,heading,origin,mobilityDirection;public TrialChampionHazard[] hazards;}
     public enum ChampionMobility : byte { Grounded, BurstStep, SideSlip, BackLeap, Vault }
 
     // Host-owned attack clocks; telegraphs and contacts use the very same geometry.
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public sealed partial class TrialChampion : MonoBehaviour
     {
         public ChampionKind Kind {get;private set;}
@@ -18,14 +19,14 @@ namespace TomorinTrial
         public int Phase {get;private set;}=1;
         public ChampionMove Move=>TerraceDuel?TerraceMove.Move:TrialChampionCatalog.Move(Kind,MoveIndex);
         public float Age {get;private set;}
-        public float WarningProgress=>TerraceDuel?(WindingUp?Mathf.Clamp01(Age/terraceWindup):0):Attacking?Mathf.Clamp01(1-(NextImpact-Age)/Mathf.Max(.01f,Mathf.Min(Move.windup,beat==0?Move.windup:Move.interval))):0;
-        public float BeatAge=>Age-(beat==0?0:Move.windup+(beat-1)*Move.interval);
+        public float WarningProgress=>TerraceDuel?(WindingUp?Mathf.Clamp01(Age/terraceWindup):0):Attacking?Mathf.Clamp01(1-(NextImpact-Age)/Mathf.Max(.01f,Mathf.Min(Move.windup,BeatSpan))):0;
+        public float BeatAge=>Age-BeatStart;
         public bool Attacking=>MoveIndex>=0;
         public bool WindingUp=>Attacking && (TerraceDuel?Age<terraceWindup:beat<Move.beats && Age<NextImpact);
         public bool Unblockable=>Attacking && Move.Unblockable;
         public bool CanDeflect=>Attacking && !Move.Unblockable;
         public bool Recovering=>Attacking && (TerraceDuel?Age>=TerraceEnd:beat>=Move.beats);
-        public string SkillName=>TerraceChangingPhase?"双落点 · 敲刃换拍":TerraceDuel && fighter.Vulnerable?"脱拍失衡 · 可反击":Attacking?Move.name:fighter.Guarding?"架剑 · 识破轻击":Regrouping?"迂回 · 重新观察":cooldown>1 && Kind==ChampionKind.Taffy?"换弹 · 贴身压制":"";
+        public string SkillName=>TerraceChangingPhase?"双落点 · 敲刃换拍":TerraceDuel && fighter.Vulnerable?"脱拍失衡 · 可反击":Attacking?(Move.shape==ChampionShape.HarborCurrent && Recovering?"过热 · 贴身反击":Move.name):fighter.Guarding?"架剑 · 识破轻击":Regrouping?"迂回 · 重新观察":"";
         public string Counter=>Attacking?Move.counter:"";
         public int AttacksStarted {get;private set;}
         public int ActiveHazards {get {int count=0;foreach(var h in hazards)if(h.active)count++;return count;}}
@@ -34,13 +35,59 @@ namespace TomorinTrial
         public TrialChampionRig Rig {get;private set;}
         public Vector3 Aim=>aim;
         public Vector3 Heading=>heading;
+        // Sample once, after the blade has followed through on the branching hit.
+        static int RemnantBranchBeat(int move)
+        {
+            switch(move)
+            {
+                case 0:case 14:return 2;
+                case 2:case 3:case 5:case 8:return 1;
+                default:return 0;
+            }
+        }
+        bool TryRemnantBranch()
+        {
+            if(chainDepth!=0 || duelDeflected || fighter.ResolveActive || beat==0 ||
+               beat!=RemnantBranchBeat(MoveIndex) || Age<BeatStart+.12f || remnantBranchChecked)return false;
+            remnantBranchChecked=true;
+            if(Random.value>(Phase==1?.70f:.82f))return false;
+            float distance=Planar(game.CombatTarget.transform.position-transform.position).magnitude;
+            if(distance>12)return false;
+            int next;
+            if(distance>6)next=Random.value<.55f?13:1;
+            else if(MoveIndex==0)next=Random.value<.5f?2:13;
+            else if(MoveIndex==2 || MoveIndex==8)next=Random.value<.5f?5:3;
+            else next=Random.value<.5f?2:Phase>=2?7:13;
+            chainDepth=2;
+            BeginMove(next);
+            return true;
+        }
+        bool remnantBranchChecked;
+        public bool RemnantArmored=>IsRemnant && WindingUp && (MoveIndex==13 && Age>=.32f || MoveIndex==2 && beat==0 && Age>=.52f || MoveIndex==7 && beat>=2);
+        public bool RemnantBladePassing=>IsRemnant && Attacking && beat>0 && BeatAge<.12f;
+        public bool RemnantFeint=>IsRemnant && (MoveIndex==2 || MoveIndex==13) && beat==0 && Age<.32f;
+        public float RemnantPose
+        {
+            get
+            {
+                if(RemnantBladePassing)return Mathf.Lerp(.40f,.60f,BeatAge/.12f);
+                if(Recovering)return Mathf.Lerp(.60f,1,BeatAge/Move.recovery);
+                float start=beat==0?(MoveIndex==2 || MoveIndex==13?.32f:0):BeatStart+.12f;
+                float draw=Mathf.InverseLerp(start,Mathf.Lerp(start,NextImpact,.50f),Age);
+                float release=Mathf.InverseLerp(Mathf.Lerp(start,NextImpact,.70f),NextImpact,Age);
+                return .10f*draw+.30f*release;
+            }
+        }
+        public int RemnantCut=>MoveIndex==13 || MoveIndex==2?4:MoveIndex==7 || MoveIndex==0?((RemnantBladePassing?beat-1:beat)%2==0?1:4):MoveIndex%2;
         public bool CounterReady=>Attacking && Move.shape==ChampionShape.Counter && Age<Move.windup && !counterTriggered;
         public ChampionMobility Mobility {get;private set;}
         public Vector3 MobilityDirection=>mobilityDirection;
         public float MobilityProgress=>mobilityDuration>0?Mathf.Clamp01(mobilityAge/mobilityDuration):0;
-        public float AimCommitTime=>Move.Unblockable?Mathf.Min(.28f,Move.windup*.42f):Mathf.Min(.16f,Move.interval*.45f);
-        public float AnimationBeat=>TerraceDuel?TerracePose:beat>0 && Age-(Move.windup+(beat-1)*Move.interval)<.105f?.38f+Mathf.Clamp01((Age-(Move.windup+(beat-1)*Move.interval))/.105f)*.24f:WindingUp?Mathf.Clamp01(1-(NextImpact-Age)/Mathf.Min(Move.windup,beat==0?Move.windup:Move.interval))*.38f:Recovering?.65f+Mathf.Clamp01((Age-(Move.windup+Move.interval*(Move.beats-1)))/(Move.recovery+.2f))*.35f:.5f;
-        float NextImpact=>Move.windup+beat*Move.interval;
+        public float AimCommitTime=>IsRemnant && MoveIndex==13?.60f:Move.Unblockable?Mathf.Min(.28f,Move.windup*.42f):Mathf.Min(.16f,Move.interval*.45f);
+        public float AnimationBeat=>TerraceDuel?TerracePose:beat>0 && BeatAge<.105f?.38f+Mathf.Clamp01(BeatAge/.105f)*.24f:WindingUp?WarningProgress*.38f:Recovering?.65f+Mathf.Clamp01(BeatAge/(Move.recovery+.2f))*.35f:.5f;
+        float BeatStart=>beat==0?0:Move.ImpactAt(beat-1);
+        float NextImpact=>Move.ImpactAt(beat);
+        float BeatSpan=>NextImpact-BeatStart;
         TrialEnemy fighter;
         TrialGame game;
         int beat,sequence,previous=-1,phaseAnnounced=1;
@@ -74,6 +121,7 @@ namespace TomorinTrial
         {
             fighter=owner;game=trial;Kind=kind;targets.Add(trial.Player);
             Visual=Instantiate(prefab,transform).transform;Visual.name=TrialChampionCatalog.Name(kind);
+            if(IsRemnant)Visual.localScale*=5.04f/1.98f;
             Rig=Visual.GetComponent<TrialChampionRig>();Rig.Initialize(owner,this);
             lineMaterial=new Material(Resources.Load<Shader>("Trial/VFX/SignatureEnergy")){name=Kind+" pooled skill ink"};
             lineMaterial.SetColor("_BaseColor",Color.white);lineMaterial.SetFloat("_Surface",1);lineMaterial.SetInt("_ZWrite",0);
@@ -89,11 +137,12 @@ namespace TomorinTrial
             projectileMaterial=new Material(lineMaterial){name=Kind+" textured weapon energy"};projectileMaterial.SetTexture("_BaseMap",projectileTexture);
             warning=Line("Attack boundary",.10f,65);innerWarning=Line("Safe inner boundary",.08f,65);charge=Line("Windup progress",.065f,65);trace=Line("Weapon contact",.16f,2);
             for(int i=0;i<hazards.Length;i++){var line=Line("Pooled projectile "+i,.075f,2);line.sharedMaterial=projectileMaterial;line.textureMode=LineTextureMode.Tile;hazards[i]=new Hazard{line=line};}
-            Rig.CreateWeapon(trial.World,trial.ChampionGun,projectileMaterial);
+            Rig.CreateWeapon(trial.World,projectileMaterial);
             TrialFighter.DisableShadows(Visual);
             InitializeSignature();
             if(Kind==ChampionKind.Anon || Kind==ChampionKind.Penguin || IsRemnant)for(int i=0;i<2;i++)hazards[i].prop=Rig.CloneProjectileWeapon(transform);
-            if(!TerraceDuel)warning.gameObject.AddComponent<TrialSkillSurface>().Initialize(warning);
+            if(!TerraceDuel && !IsRemnant)warning.gameObject.AddComponent<TrialSkillSurface>().Initialize(warning);
+            if(Kind==ChampionKind.Taffy)innerWarning.gameObject.AddComponent<TrialSkillSurface>().Initialize(innerWarning);
             ResetEncounter();
         }
         LineRenderer Line(string label,float width,int count)
@@ -110,6 +159,7 @@ namespace TomorinTrial
             terraceDriveTarget=null;
             guardTime=0;guardCounter=false;fighter.BossGuard(false);
             MoveIndex=-1;Age=0;beat=0;cooldown=Mathf.Max(cooldown,.75f);HideWarnings();
+            if(clearHazards && TerraceDuel)phaseAge=0;
             if(clearHazards){Mobility=ChampionMobility.Grounded;queuedMove=-1;foreach(var h in hazards){h.active=false;h.hit.Clear();h.line.enabled=false;if(h.art)h.art.Hide();if(h.prop)h.prop.gameObject.SetActive(false);}}
         }
         internal void BreakPressure()
@@ -134,7 +184,7 @@ namespace TomorinTrial
             if(TerraceDuel){TickTerrace(dt);return;}
             if(TickSignatureIntro(dt))return;
             TickHazards(dt);
-            duel.Tick(game.CombatTarget,dt);
+            duel.Tick(game.CombatTarget,dt,transform);
             mobilityCooldown-=dt;evasionCooldown-=dt;decisionClock-=dt;pressureAge+=dt;
             if(fighter.Vulnerable){Mobility=ChampionMobility.Grounded;queuedMove=-1;CancelAttack();fighter.BossMotion(0);if(fighter.ActionTime>=fighter.ActionDuration)fighter.BossBegin(FighterAction.Free,0);return;}
             Phase=fighter.Health<fighter.MaxHealth*.3f?3:fighter.Health<fighter.MaxHealth*.65f?2:1;
@@ -142,15 +192,16 @@ namespace TomorinTrial
             if(Phase>phaseAnnounced && !Attacking && !fighter.ResolveActive)
             {
                 phaseAge+=dt;fighter.BossMotion(0);
-                if(phaseAge<.95f){if(phaseAge<=dt){game.Hud.Notify(TrialChampionCatalog.Name(Kind)+" · "+(Phase==3?"决意终式":"二阶段解放"),2);game.Effects.Burst(transform.position+Vector3.up,TrialChampionCatalog.Color(Kind),40);if(fighter==game.Player.Target)game.CameraRig.CombatFrame(fighter,.7f,.5f);}return;}
+                if(phaseAge<.95f){if(phaseAge<=dt){if(!IsRemnant)game.Hud.Notify(TrialChampionCatalog.Name(Kind)+" · "+(Phase==3?"决意终式":"二阶段解放"),2);game.Effects.Burst(transform.position+Vector3.up,TrialChampionCatalog.Color(Kind),40);if(fighter==game.Player.Target)game.CameraRig.CombatFrame(fighter,.7f,.5f);}return;}
                 phaseAnnounced=Phase;phaseAge=0;cooldown=.35f;
+                if(Kind==ChampionKind.Taffy){BeginMove(Phase==3?7:4);return;}
             }
             if(Attacking){TickAttack(dt);return;}
             if(Mobility!=ChampionMobility.Grounded){TickMobility(dt);return;}
             cooldown-=dt;
             var delta=Planar(game.CombatTarget.transform.position-transform.position);float distance=delta.magnitude;float range=Mathf.Max(.2f,Move.range-.18f);
             fighter.BossFace(delta,640,dt);
-            bool gun=Kind==ChampionKind.Taffy;float desired=gun?10:Kind==ChampionKind.YaYa?5.4f:Kind==ChampionKind.Penguin?3.9f:2.8f;
+            bool gun=Kind==ChampionKind.Taffy;float desired=gun?7.5f:Kind==ChampionKind.YaYa?5.4f:Kind==ChampionKind.Penguin?3.9f:2.8f;
             bool partnerActive=partner && partner.Alive && partner.Champion.Attacking && !partner.Champion.Recovering;
             var target=game.CombatTarget;
             if(TickRespite(dt,delta))return;
@@ -164,14 +215,14 @@ namespace TomorinTrial
             {
                 if(duel.Healing && distance>4 && distance<17 && !partnerActive)
                 {
-                    int punish=ChooseDuelResponse(distance,false);
+                    int punish=IsRemnant?(distance<=10.5f?1:8):ChooseDuelResponse(distance,false);
                     if(punish>=0){BeginMove(punish);return;}
                     StartMobility(ChampionMobility.BurstStep,delta.normalized,.26f,Kind==ChampionKind.Penguin?11:17,-1);return;
                 }
                 if(distance<5.3f && duel.Charging && evasionCooldown<=0 && pressureAge>.35f && Kind!=ChampionKind.Penguin)
                 {orbitSide=-orbitSide;evasionCooldown=IsRemnant?1.65f:3.5f;StartMobility(gun||Kind==ChampionKind.NuoNuo?ChampionMobility.BackLeap:Kind==ChampionKind.YaYa?ChampionMobility.Vault:ChampionMobility.SideSlip,gun?-delta.normalized:Vector3.Cross(Vector3.up,delta).normalized*orbitSide,.28f,12,-1);return;}
-                if((distance>desired+4 || gun && distance<5.5f) && !partnerActive)
-                {StartMobility(gun && distance<5.5f?ChampionMobility.BackLeap:ChampionMobility.BurstStep,delta.normalized*(gun && distance<5.5f?-1:1),.30f,Kind==ChampionKind.Penguin?12:16,-1);return;}
+                if((distance>desired+4 || gun && distance<3.5f) && !partnerActive)
+                {StartMobility(gun && distance<3.5f?ChampionMobility.BackLeap:ChampionMobility.BurstStep,delta.normalized*(gun && distance<3.5f?-1:1),.30f,Kind==ChampionKind.Penguin?12:16,-1);return;}
             }
             if(decisionClock<=0)
             {
@@ -197,17 +248,18 @@ namespace TomorinTrial
         int ChooseMove(float distance)
         {
             int response=ChooseDuelResponse(distance,false);
-            if(response>=0)return response;
-            int max=TrialChampionCatalog.SkillCount;
+            if(response>=0 && (!IsRemnant || previous!=response || Random.value<.4f))return response;
+            int max=AvailableMoveCount;
             uint all=(1u<<max)-1;if((usedMoves&all)==all)usedMoves=previous>=0?1u<<previous:0;
             var player=game.CombatTarget;float total=0;
             for(int i=0;i<max;i++)
             {
                 var m=TrialChampionCatalog.Move(Kind,i);float score=(usedMoves&(1u<<i))!=0?0:1;
-                score*=MoveSuitability(m,distance);
+                score*=MoveAvailability(i)*MoveSuitability(m,distance);
                 if(distance>6 && (m.shape==ChampionShape.Thrust || m.shape==ChampionShape.Leap || m.shape==ChampionShape.Lash))score*=3;
                 score*=HeightWeight(m,player);
-                if(Kind==ChampionKind.Taffy && distance<4.5f)score*=i==3?8:.2f;
+                if(IsRemnant && distance<=6 && RemnantBranchBeat(i)>0)score*=3.5f;
+                if(Kind==ChampionKind.Taffy && distance<4.5f)score*=i==3 || i==2?5:.35f;
                 if(Kind==ChampionKind.YaYa && distance<3.5f)score*=i==2?4:i==1?.2f:1;
                 if(i>=8)score*=1.4f;
                 moveWeights[i]=score;total+=score;
@@ -217,10 +269,10 @@ namespace TomorinTrial
             if(total<=0)
             {
                 usedMoves=0;
-                for(int i=0;i<max;i++){moveWeights[i]=MoveSuitability(TrialChampionCatalog.Move(Kind,i),distance);total+=moveWeights[i];}
+                for(int i=0;i<max;i++){moveWeights[i]=MoveAvailability(i)*MoveSuitability(TrialChampionCatalog.Move(Kind,i),distance);total+=moveWeights[i];}
             }
             if(total<=0)return -1;
-            if(IsRemnant || Kind==ChampionKind.Anon)
+            if(Kind==ChampionKind.Anon)
             {
                 int best=0;float highest=-1;
                 for(int i=0;i<max;i++)
@@ -285,12 +337,12 @@ namespace TomorinTrial
                 if(index>=0 && index<terraceAttacks.Length && game.CombatTarget)BeginTerraceRound((TerraceCut)index,game.CombatTarget);
                 return;
             }
-            respite=0;guardTime=0;duelDeflected=false;fighter.BossGuard(false);
+            remnantBranchChecked=false;respite=0;guardTime=0;duelDeflected=false;fighter.BossGuard(false);
             MoveIndex=Mathf.Clamp(index,0,TrialChampionCatalog.SkillCount-1);previous=MoveIndex;usedMoves|=1u<<MoveIndex;sequence++;beat=0;Age=0;AttacksStarted++;contacted.Clear();counterTriggered=false;
             Mobility=ChampionMobility.Grounded;pressureAge=0;steering=Vector3.zero;
             origin=transform.position;origin.y=0;LockAim();firstHeading=heading;aimLockedAt=-1;
             fighter.BossBegin(FighterAction.Heavy,Move.Duration);fighter.BossMotion(0);
-            game.Effects.Sound("warning",transform.position,Move.Unblockable?.7f:1.15f);
+            if(!IsRemnant)game.Effects.Sound("warning",transform.position,Move.Unblockable?.7f:1.15f);
             OnSignatureBegin();DrawWarnings();
         }
         void LockAim()
@@ -305,18 +357,29 @@ namespace TomorinTrial
         void TickAttack(float dt)
         {
             Age+=dt;
-            if(TryDuelBranch())return;
+            if(IsRemnant?TryRemnantBranch():TryDuelBranch())return;
             TickSignatureAttack(dt);
             if(Recovering && Move.shape==ChampionShape.Flight)TickSpecialMotion(dt,0);
             if(beat<Move.beats)
             {
                 float until=NextImpact-Age;
                 // Fast parry strings commit earlier than contact; area perils keep a wider dodge cue.
-                if(until>AimCommitTime && !(Move.shape==ChampionShape.Fissure && beat>0) && Move.shape!=ChampionShape.Spiral)
+                if(until>AimCommitTime && Move.shape!=ChampionShape.HarborCurrent && !(Move.shape==ChampionShape.Fissure && beat>0) && Move.shape!=ChampionShape.Spiral)
                 {
+                    if(Move.shape==ChampionShape.Cut || Move.shape==ChampionShape.Cross)
+                    {
+                        var delta=Planar(game.CombatTarget.transform.position-transform.position);
+                        if(IsRemnant && MoveIndex==2 && beat==0 && Age<.32f)
+                            SafeTacticalStep(-firstHeading,3.2f,dt);
+                        else if(delta.magnitude>Move.range*.68f)
+                            fighter.BossMove(delta.normalized*(IsRemnant?5.5f:Kind==ChampionKind.Penguin?3.5f:4.5f),dt);
+                        else if(beat>0 && !duelDeflected)
+                        {
+                            var side=Vector3.Cross(Vector3.up,firstHeading)*(beat%2==1?orbitSide:-orbitSide);
+                            SafeTacticalStep(side,Kind==ChampionKind.Penguin?1.3f:2.8f,dt);
+                        }
+                    }
                     LockAim();fighter.BossFace(heading,620,dt);
-                    if((Move.shape==ChampionShape.Cut || Move.shape==ChampionShape.Cross) && Planar(game.CombatTarget.transform.position-transform.position).magnitude>Move.range*.68f)
-                        fighter.BossMove(heading*(IsRemnant?5.5f:Kind==ChampionKind.Penguin?3.5f:4.5f),dt);
                 }
                 else if(aimLockedAt<0){aimLockedAt=Age;}
                 TickSpecialMotion(dt,until);
@@ -324,7 +387,7 @@ namespace TomorinTrial
                 {
                     Contact();if(!Attacking || fighter.Vulnerable || !fighter.Alive)return;
                     beat++;aimLockedAt=-1;contacted.Clear();
-                    if(beat<Move.beats){if(Move.shape!=ChampionShape.Fissure){origin=transform.position;origin.y=0;LockAim();}game.Effects.Sound("warning",transform.position,1.25f);}
+                    if(beat<Move.beats){if(Move.shape!=ChampionShape.Fissure){origin=transform.position;origin.y=0;LockAim();}if(!IsRemnant)game.Effects.Sound("warning",transform.position,1.25f);}
                 }
             }
             if(Age>=Move.Duration)
@@ -341,6 +404,7 @@ namespace TomorinTrial
         void Contact()
         {
             var shape=Move.shape;
+            if(shape==ChampionShape.HarborCurrent){ContactHarborCurrent();return;}
             SignatureContactArt();
             if(ContactSignature())return;
             if(ContactSpecial())return;
@@ -392,6 +456,7 @@ namespace TomorinTrial
             Vector3 delta=Planar(point-transform.position);float distance=delta.magnitude;float range=Mathf.Max(.2f,Move.range-.18f);
             switch(Move.shape)
             {
+                case ChampionShape.HarborCurrent:return InHarborCurrent(point,beat);
                 case ChampionShape.Leap:case ChampionShape.Dive:case ChampionShape.TwinPincer:case ChampionShape.Mark:case ChampionShape.Mine:case ChampionShape.Snare:case ChampionShape.Pillars:return Planar(point-aim).sqrMagnitude<range*range;
                 case ChampionShape.Annulus:return distance>=Move.inner+.10f && distance<=range;
                 case ChampionShape.Stomp:case ChampionShape.Vacuum:return distance<=range;
@@ -441,14 +506,16 @@ namespace TomorinTrial
         }
         void DrawWarnings()
         {
+            if(IsRemnant){HideWarnings();return;}
+            if(Attacking && Move.shape==ChampionShape.HarborCurrent){DrawHarborCurrent();return;}
             bool show=WindingUp;warning.enabled=charge.enabled=show;innerWarning.enabled=show && Move.shape==ChampionShape.Annulus;
-            trace.enabled=Attacking && beat>0 && Age-(Move.windup+(beat-1)*Move.interval)<.10f;
+            trace.enabled=Attacking && beat>0 && BeatAge<.10f;
             if(!show)return;
             warning.positionCount=innerWarning.positionCount=charge.positionCount=65;warning.widthMultiplier=.1f;innerWarning.widthMultiplier=.08f;
             Color color=Move.Unblockable?Move.defense==ChampionDefense.Sidestep?new Color(.25f,.7f,1):new Color(1,.22f,.16f):new Color(1,.78f,.22f);
             warning.startColor=warning.endColor=color;innerWarning.startColor=innerWarning.endColor=new Color(.35f,1,.6f);
             charge.startColor=charge.endColor=Color.Lerp(color,Color.white,.35f);
-            float remaining=NextImpact-Age;float amount=Mathf.Clamp01(1-remaining/Mathf.Min(Move.windup,beat==0?Move.windup:Move.interval));
+            float amount=WarningProgress;
             Vector3 center=Planar(transform.position)+Vector3.up*.055f;
             if(DrawSignatureWarnings(center,amount))return;
             if(DrawSpecialWarnings(center,amount))return;
@@ -478,6 +545,8 @@ namespace TomorinTrial
         void Circle(LineRenderer line,Vector3 center,float radius,float start,float end)
         {for(int i=0;i<65;i++){float a=Mathf.Lerp(start,end,i/64f)*Mathf.Deg2Rad;points[i]=center+new Vector3(Mathf.Sin(a),0,Mathf.Cos(a))*radius;}line.SetPositions(points);}
         void HideWarnings(){if(warning)warning.enabled=false;if(innerWarning)innerWarning.enabled=false;if(charge)charge.enabled=false;if(trace)trace.enabled=false;}
+        int AvailableMoveCount=>Kind==ChampionKind.Taffy && Phase==1?4:TrialChampionCatalog.SkillCount;
+        int MoveAvailability(int index)=>IsRemnant && index==7 && Phase==1?0:Kind==ChampionKind.Taffy && index==7 && Phase<3?0:1;
         public void Deflected()
         {
             duelDeflected=true;
@@ -486,7 +555,7 @@ namespace TomorinTrial
         }
         public TrialChampionState CaptureNetwork()
         {
-            int count=ActiveHazards;var snapshot=new TrialChampionState{move=MoveIndex,phase=Phase,beat=beat,kills=KillStacks,introAge=introAge,introPlayed=introPlayed,terraceWindup=terraceWindup,terraceRecovery=terraceRecovery,terracePhase=phaseAge,terraceSide=terraceSideSign,respite=respite,guardTime=guardTime,age=Age,cooldown=cooldown,aim=aim,heading=heading,origin=origin,mobility=(byte)Mobility,mobilityAge=mobilityAge,mobilityDuration=mobilityDuration,mobilityDirection=mobilityDirection,hazards=count==0?System.Array.Empty<TrialChampionHazard>():new TrialChampionHazard[count]};int i=0;
+            int count=ActiveHazards;var snapshot=new TrialChampionState{move=MoveIndex,phase=Phase,beat=beat,kills=KillStacks,introAge=introAge,introPlayed=introPlayed,terraceWindup=terraceWindup,terraceRecovery=terraceRecovery,terracePhase=phaseAge,terraceSide=terraceSideSign,terraceOutcome=(byte)terraceOutcome,respite=respite,guardTime=guardTime,age=Age,cooldown=cooldown,aim=aim,heading=heading,origin=origin,mobility=(byte)Mobility,mobilityAge=mobilityAge,mobilityDuration=mobilityDuration,mobilityDirection=mobilityDirection,hazards=count==0?System.Array.Empty<TrialChampionHazard>():new TrialChampionHazard[count]};int i=0;
             foreach(var h in hazards)if(h.active)snapshot.hazards[i++]=new TrialChampionHazard{position=h.position,velocity=h.velocity,endpoint=h.endpoint,age=h.age,radius=h.radius,limit=h.limit,lifetime=h.lifetime,aux=h.aux,kind=(byte)h.kind,ring=h.ring,unblockable=h.unblockable,active=true};return snapshot;
         }
         public void ApplyNetwork(TrialChampionState state,float advance)
@@ -497,7 +566,7 @@ namespace TomorinTrial
             MoveIndex=state.move;Phase=state.phase;beat=state.beat;Age=state.age+advance;cooldown=state.cooldown;aim=state.aim;heading=state.heading;origin=state.origin;
             if(TerraceDuel)
             {
-                terraceWindup=state.terraceWindup;terraceRecovery=state.terraceRecovery;phaseAge=state.terracePhase;terraceSideSign=state.terraceSide;
+                terraceWindup=state.terraceWindup;terraceRecovery=state.terraceRecovery;phaseAge=state.terracePhase;terraceSideSign=state.terraceSide;terraceOutcome=(TerraceOutcome)state.terraceOutcome;
                 if(newMove && Attacking)PlayTerraceTell();
                 if(contactBeat && Attacking)game.Effects.Sound("swing",transform.position,1.1f);
                 DrawTerraceCut();
@@ -505,9 +574,13 @@ namespace TomorinTrial
             }
             introAge=state.introAge;introPlayed=state.introPlayed;DrawSignatureIntro();
             KillStacks=state.kills;respite=state.respite;guardTime=state.guardTime;
-            if(contactBeat && Attacking)SignatureContactArt();
+            if(contactBeat && Attacking)
+            {
+                if(Move.shape==ChampionShape.HarborCurrent)game.Effects.Sound("heavy",transform.position,.85f);
+                else SignatureContactArt();
+            }
             if(newEvade)game.Effects.DodgeWake(transform.position,state.mobilityDirection,TrialChampionCatalog.Color(Kind));
-            if(newMove && Attacking)game.Effects.Sound("warning",transform.position,Move.Unblockable?.7f:1.15f);
+            if(newMove && Attacking && !IsRemnant)game.Effects.Sound("warning",transform.position,Move.Unblockable?.7f:1.15f);
             Mobility=(ChampionMobility)state.mobility;mobilityAge=state.mobilityAge+advance;mobilityDuration=state.mobilityDuration;mobilityDirection=state.mobilityDirection;
             for(int i=0;i<hazards.Length;i++)
             {var h=hazards[i];bool active=state.hazards!=null && i<state.hazards.Length;h.active=active;h.line.enabled=active;if(!active){if(h.art)h.art.Hide();if(h.prop)h.prop.gameObject.SetActive(false);continue;}var r=state.hazards[i];h.position=r.position;h.velocity=r.velocity;h.endpoint=r.endpoint;h.age=r.age;h.radius=r.radius;h.ring=r.ring;h.limit=r.limit;h.lifetime=r.lifetime;h.aux=r.aux;h.kind=(ChampionHazardKind)r.kind;h.line.positionCount=h.ring?65:2;DrawHazard(h);}
@@ -515,7 +588,7 @@ namespace TomorinTrial
         }
         void LateUpdate(){if(TerraceDuel)game.World.SetTerracePhase(Phase,TerracePhaseProgress);}
         public static Vector3 Planar(Vector3 value){value.y=0;return value;}
-        static Vector3 ClampArena(Vector3 value,float inset){value.x=Mathf.Clamp(value.x,-23+inset,23-inset);value.z=Mathf.Clamp(value.z,2+inset,48-inset);return value;}
+        Vector3 ClampArena(Vector3 value,float inset){float edge=game.Level==TrialLevel.Taffy?TrialWorld.HarborHalfWidth-1:23;value.x=Mathf.Clamp(value.x,-edge+inset,edge-inset);value.z=Mathf.Clamp(value.z,2+inset,48-inset);return value;}
         void OnDestroy(){if(signatureCore)Destroy(signatureCore);if(lineMaterial)Destroy(lineMaterial);if(projectileMaterial)Destroy(projectileMaterial);if(projectileTexture)Destroy(projectileTexture);}
     }
 }

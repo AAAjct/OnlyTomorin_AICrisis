@@ -14,9 +14,10 @@ namespace TomorinTrial
         readonly SignatureRibbon[] signatureRibbons=new SignatureRibbon[72];
         int nextSignatureRibbon;
         Material signatureMaterial;
+        Material bladeGlint;
+        internal Material BladeGlintMaterial=>bladeGlint?bladeGlint:bladeGlint=new Material(Resources.Load<Shader>("Trial/VFX/SteelGlint"));
         SignatureRibbon Ribbon(Color tint,float width,float life,int count)
         {
-            if(!signatureMaterial)signatureMaterial=new Material(Resources.Load<Shader>("Trial/VFX/SignatureEnergy")){name="Signature combat luminous filaments"};
             int slot=nextSignatureRibbon++%signatureRibbons.Length;var r=signatureRibbons[slot];
             if(r==null)
             {
@@ -94,10 +95,10 @@ namespace TomorinTrial
         }
         void PolishPlayerArt(TrialCombatEvent cue)
         {
-            if(cue.cue!=TrialCombatCue.ThunderDragon && cue.cue!=TrialCombatCue.SpiralSword && cue.cue!=TrialCombatCue.SakuraScatter && cue.cue!=TrialCombatCue.ThrustTrace)return;
-            bool thunder=cue.cue==TrialCombatCue.ThunderDragon,petal=cue.cue==TrialCombatCue.SakuraScatter;
-            Color color=thunder?ThunderGold:petal?new Color(1,.48f,.72f):new Color(.4f,.85f,1);
-            if(cue.style>0 && !thunder && !petal)color=StyleColor(cue.style);
+            if(cue.cue!=TrialCombatCue.ThunderDragon && cue.cue!=TrialCombatCue.SpiralSword)return;
+            bool thunder=cue.cue==TrialCombatCue.ThunderDragon;
+            Color color=thunder?ThunderGold:new Color(.4f,.85f,1);
+            if(cue.style>0 && !thunder)color=StyleColor(cue.style);
             Vector3 forward=cue.forward.sqrMagnitude>.1f?cue.forward.normalized:Vector3.forward;
             Vector3 side=Vector3.Cross(Vector3.up,forward).normalized;
             for(int j=0;j<2;j++)

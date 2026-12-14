@@ -16,8 +16,8 @@ namespace TomorinTrial
         void Paint()
         {
             if(!background)return;bool active=(selected && showSelection)||hover;
-            background.color=active?new Color(.95f,.72f,.32f,1):new Color(.19f,.16f,.115f,.96f);
-            if(caption)caption.color=active?new Color(.07f,.055f,.03f):new Color(.90f,.87f,.78f);
+            background.color=hover?new Color(.57f,.115f,.068f,.92f):Color.clear;
+            if(caption)caption.color=hover?Color.white:active?new Color(1,.73f,.39f):new Color(.93f,.89f,.79f);
         }
         void OnEnable(){Paint();}
         void OnDisable(){selected=hover=false;Paint();}

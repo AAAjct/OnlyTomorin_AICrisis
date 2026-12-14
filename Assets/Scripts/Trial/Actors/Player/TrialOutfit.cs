@@ -10,22 +10,23 @@ namespace TomorinTrial
         Hat = 1,
         Mask = 2,
         InitialSword = 4,
-        MingShuang = 8,
-        Swords = InitialSword | MingShuang,
-        Default = Hat | Mask | MingShuang
+        BingYan = 8,
+        Swords = InitialSword | BingYan,
+        Default = Hat | Mask | BingYan
     }
 
     static class TrialAppearance
     {
+        public static bool WardrobeAvailable => false;
         const string OutfitKey = "Ink.Outfit";
 
         public static TrialOutfit Saved
         {
-            get => Normalize((TrialOutfit)PlayerPrefs.GetInt(OutfitKey, (int)TrialOutfit.Default));
+            get => WardrobeAvailable ? Normalize((TrialOutfit)TrialSave.GetInt(OutfitKey, (int)TrialOutfit.Default)) : TrialOutfit.Default;
             set
             {
-                PlayerPrefs.SetInt(OutfitKey, (int)Normalize(value));
-                PlayerPrefs.Save();
+                TrialSave.SetInt(OutfitKey, (int)Normalize(value));
+                TrialSave.Save();
             }
         }
 

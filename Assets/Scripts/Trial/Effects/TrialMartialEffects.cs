@@ -8,7 +8,7 @@ namespace TomorinTrial
         {
             if(cue.cue!=TrialCombatCue.MartialStroke)return false;
             int move=Mathf.RoundToInt(cue.amount);
-            Art(cue,move==TrialPlayer.LowVault?.34f:.26f);
+            if(TrialPlayer.IsBodyStrike(move) || move==TrialPlayer.LowVault)Art(cue,move==TrialPlayer.LowVault?.34f:.26f);
             if(TrialPlayer.IsBodyStrike(move))
             {
                 Vector3 point=cue.position+Vector3.up*(move==TrialPlayer.HeelTurn?.18f:1)+cue.forward*.9f;

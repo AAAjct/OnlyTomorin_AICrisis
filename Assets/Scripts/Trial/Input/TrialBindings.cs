@@ -5,6 +5,7 @@ using UnityEngine.InputSystem;
 namespace TomorinTrial
 {
     // Stable preference keys are independent of the IDs of cloned/runtime actions.
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialBindings
     {
         public sealed class Entry
@@ -31,25 +32,24 @@ namespace TomorinTrial
             new Entry("Jump","跳跃","SwordCombat/Jump","<Keyboard>/leftCtrl","<Keyboard>/rightCtrl","<Gamepad>/buttonNorth"),
             new Entry("Heal","使用回复药","SwordCombat/Heal","<Keyboard>/r",null,"<Gamepad>/dpad/up"),
             new Entry("Lock","锁定 / 解除锁定","SwordCombat/Lock","<Keyboard>/tab","<Mouse>/middleButton","<Gamepad>/rightStickPress"),
-            new Entry("Interact","交互","Player/Interact","<Keyboard>/e",null,"<Gamepad>/buttonSouth"),
             new Entry("Pause","暂停菜单","SwordCombat/Pause","<Keyboard>/escape",null,"<Gamepad>/start"),
             new Entry("Upgrade","打开升级选项","SwordCombat/Upgrade","<Keyboard>/t",null,"<Gamepad>/dpad/down"),
             Spells[0],Spells[1]
         };
         public static int Version {get;private set;}
-        static string Key(Entry entry,int slot)=>"Ink.Binding."+entry.Id+"."+slot;
+        internal static string Key(Entry entry,int slot)=>"Ink.Binding."+entry.Id+"."+slot;
         public static string Path(Entry entry,int slot)
         {
             var fallback=entry.Defaults[slot];
             if(fallback==null)return null;
-            var saved=PlayerPrefs.GetString(Key(entry,slot),"");
+            var saved=TrialSave.GetString(Key(entry,slot),"");
             if(saved.Length!=0)return saved;
             if(entry==Spells[0] || entry==Spells[1])
             {
                 // Older saves could already have assigned a spell's new default to another slot.
                 foreach(var other in Entries)
                     for(int i=0;i<other.Defaults.Length;i++)
-                        if(other.Defaults[i]!=null && string.Equals(PlayerPrefs.GetString(Key(other,i),""),fallback,StringComparison.OrdinalIgnoreCase))
+                        if(other.Defaults[i]!=null && string.Equals(TrialSave.GetString(Key(other,i),""),fallback,StringComparison.OrdinalIgnoreCase))
                             return "";
             }
             return fallback;
@@ -90,13 +90,10 @@ namespace TomorinTrial
             {error="请选择此栏对应设备的按键。";return false;}
             if((path=="<Keyboard>/escape" || path=="<Keyboard>/enter" || path=="<Gamepad>/start") && path!=entry.Defaults[slot])
             {error="此按键保留用于菜单确认或返回。";return false;}
-            foreach(var other in Entries)for(int i=0;i<3;i++)
-                if(!(other==entry && i==slot) && string.Equals(Path(other,i),path,StringComparison.OrdinalIgnoreCase))
-                {error="该按键已用于「"+other.Label+"」，请换一个按键。";return false;}
-            PlayerPrefs.SetString(Key(entry,slot),path);PlayerPrefs.Save();Version++;return true;
+            TrialSave.SetString(Key(entry,slot),path);TrialSave.Save();Version++;return true;
         }
         public static void ResetDefaults()
-        {foreach(var entry in Entries)for(int i=0;i<3;i++)PlayerPrefs.DeleteKey(Key(entry,i));PlayerPrefs.Save();Version++;}
+        {foreach(var entry in Entries)for(int i=0;i<3;i++)TrialSave.DeleteKey(Key(entry,i));TrialSave.Save();Version++;}
         public static void Apply(InputActionAsset player,InputActionMap combat)
         {
             bool playerEnabled=player.FindActionMap("Player",true).enabled,combatEnabled=combat.enabled;
@@ -110,8 +107,6 @@ namespace TomorinTrial
             // Menu confirmation should not also fire an undisplayed third attack binding.
             var attack=player.FindAction("Player/Attack",true);
             for(int i=0;i<attack.bindings.Count;i++)if(attack.bindings[i].path=="<Keyboard>/enter")attack.ApplyBindingOverride(i,"");
-            var interact=player.FindAction("Player/Interact",true);
-            for(int i=0;i<interact.bindings.Count;i++)if(interact.bindings[i].path=="<Gamepad>/buttonNorth")interact.ApplyBindingOverride(i,"");
             if(playerEnabled)player.FindActionMap("Player",true).Enable();if(combatEnabled)combat.Enable();
         }
     }

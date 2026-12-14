@@ -10,6 +10,7 @@ using UnityEngine.SceneManagement;
 
 namespace TomorinTrial.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialLocomotionStaminaValidation
     {
         static readonly List<string> results=new List<string>();

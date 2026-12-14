@@ -21,74 +21,71 @@ namespace TomorinTrial
         const float GuardComboWindup=.14f;
         float weaveUntil,weaveAge;
         bool attackGuardLatch,weavePending,weaveHeavy,startingGuardCombo;
-        int weaveFrom;
-        // G is a complete command. Different sword positions select distinct
-        // physical follow-ups; no extra attack press is required to activate one.
+        int weaveFrom,directionalArt;
+        Vector3 weaveStep;
+        Vector2 guardStick;
+        bool guardBuffered;
+        internal float WeaveLean=>!weavePending?0:directionalArt==LowReap?1:directionalArt==CrossDraw?-1:0;
+        // Guard catches the recovery. A fresh attack chooses the riposte.
         public static int GuardComboMove(bool heavy,int from,bool air)
         {
-            if(air)return from==AirFan || from==AerialCascade || IsAirBlade(from)?AirPierce:WallRebound;
-            if(!heavy && (from==1 || from==2) || heavy && from==0 || from==RollThrust || from==RollFlash || from==CrossDraw || from==DoubleFang || from==OrbitCut || from==FlowingSweep)return SpiralSword;
-            if(from==SpiralSword)return ThreadPierce;
-            if(from==WheelFinish || from==19 || from==FallingDraw)return LowVault;
-            if(from==17)return SakuraFollowup;
-            if(heavy && from==18)return 17;
-            if(from==HeelTurn)return LoftingDraw;
-            if(from==5 || from==ThreadPierce || from==MoonChase)return MoonChase;
-            if(IsBodyStrike(from))return ElbowBreak;
-            if(from==OrbitCut || from==SheathTurn)return FlowingSweep;
-            return CrossDraw;
+            if(air)return AirPierce;
+            if(from==RollFlash)return OrbitCut;
+            return heavy?HiltStrike:GuardNeedle;
         }
-        static bool GuardComboHeavy(int move)=>move==SpiralSword || move==LoftingDraw || move==SakuraFollowup || move==17;
-        public int GuardFollowupMove=>GuardComboMove(weaveHeavy,weaveFrom,IsAerialMove(weaveFrom) && transform.position.y>launchFloor+.35f);
-        void BeginWeaveGuard()
+        public int GuardFollowupMove=>directionalArt!=0?directionalArt:GuardComboMove(weaveHeavy,weaveFrom,airborneCombo);
+        int GuardHeavyMove=>airborneCombo?FallingDraw:weaveHeavy?SpiralSword:StormWheel;
+        void BeginWeaveGuard(Vector2 stick)
         {
-            if(TerraceIncomingBlade)
+            if(LightOnly || game.Level==TrialLevel.Anon || TerraceIncomingBlade)
             {
                 ClearDodgeLink();ClearAttackInputs(false);chainUntil=weaveUntil=0;weavePending=false;
                 attackGuardLatch=true;PlanarVelocity=Vector3.zero;
                 Begin(FighterAction.Free,0);Guarding=true;GuardAge=0;
                 terraceGuardQueued=false;
                 var boss=TerraceOpponent;
-                Turn(boss.transform.position-transform.position,360,1);
+                if(boss)Turn(boss.transform.position-transform.position,360,1);
                 return;
             }
-            // Reuse the roll-slash source ID so the existing replicated weave
-            // state and the client's guide describe dodge -> guard correctly.
             bool fromDodge=Action==FighterAction.Dodge || Action==FighterAction.Free && dodgeLinkRemaining>0;
-            weaveFrom=fromDodge?RollFlash:Combo;weaveHeavy=!fromDodge && (Action==FighterAction.Heavy || Action==FighterAction.Free && chainHeavy);
-            // Recognize rapidly buffered L,L,G / L,L,L,G as the same gesture as
-            // spaced taps, while letting G defend immediately instead of waiting.
-            if(!weaveHeavy && weaveFrom<=2)
-                foreach(var press in attackInputs)
-                {if(press.heavy || weaveFrom>=2)break;weaveFrom++;}
-            // A throw already guards during its own animation. Enter it directly
-            // instead of inserting a stationary guard pose before the cast.
-            if(GuardFollowupMove==SpiralSword && !ParryEmpowered)
+            weaveFrom=fromDodge?RollFlash:Combo;
+            weaveHeavy=!fromDodge && (Action==FighterAction.Heavy || Action==FighterAction.Free && chainHeavy);
+            directionalArt=0;weaveStep=Vector3.zero;
+            if(!fromDodge && !IsAerialMove(weaveFrom) && !ParryEmpowered && stick.sqrMagnitude>.36f)
             {
-                startingGuardCombo=true;
-                try
+                if(Mathf.Abs(stick.x)>Mathf.Abs(stick.y))
                 {
-                    if(StartAttack(true,SpiralSword))
-                    {ClearAttackInputs(false);attackGuardLatch=true;return;}
+                    directionalArt=stick.x<0?CrossDraw:LowReap;
+                    weaveStep=transform.right*(Mathf.Sign(stick.x)*1.18f)+transform.forward*.22f;
                 }
-                finally{startingGuardCombo=false;}
+                else
+                {
+                    directionalArt=stick.y<0?RetreatDraw:HiltStrike;
+                    if(stick.y>0)weaveStep=transform.forward*.65f;
+                }
             }
-            ClearDodgeLink();ClearAttackInputs(false);chainUntil=0;weaveUntil=Time.time+.85f;weaveAge=0;weavePending=true;
+            ClearDodgeLink();ClearAttackInputs();chainUntil=0;weaveUntil=Time.time+.48f;weaveAge=0;weavePending=true;
             attackGuardLatch=true;PlanarVelocity=Vector3.zero;
             Begin(FighterAction.Free,0);Guarding=true;GuardAge=0;
-            EmitSwordCue(TrialCombatCue.WeaveSigil,transform.position+Vector3.up,transform.forward,transform.position,5);
         }
         bool TickGuardCombo(float dt,TrialInput input)
         {
             if(!weavePending)return false;
-            // A real perfect guard always wins over the ordinary scheduled art.
-            if(ParryEmpowered || ParryDodgeFollowup || input.Heal || Guarding && TerraceIncomingBlade)
+            if(ParryEmpowered || ParryDodgeFollowup || input.Heal || Guarding && TerraceIncomingBlade || Time.time>=weaveUntil)
             {weavePending=false;weaveUntil=0;return false;}
+            float before=Mathf.SmoothStep(0,1,weaveAge/GuardComboWindup);
             weaveAge+=dt;
+            if(weaveStep.sqrMagnitude>0)
+                motor.Move(weaveStep*(Mathf.SmoothStep(0,1,weaveAge/GuardComboWindup)-before));
             if(weaveAge<GuardComboWindup)return true;
-            int move=GuardFollowupMove;
-            weavePending=false;weaveUntil=0;startingGuardCombo=true;
-            try{StartAttack(GuardComboHeavy(move),move);}
+            if(attackInputs.Count==0)return false;
+            bool heavy=AttackQueued(true);
+            int move=heavy?GuardHeavyMove:GuardFollowupMove;
+            startingGuardCombo=true;
+            try
+            {
+                if(StartAttack(heavy,move)){ConsumeAttackInput();weavePending=false;}
+            }
             finally{startingGuardCombo=false;}
             return true;
         }
