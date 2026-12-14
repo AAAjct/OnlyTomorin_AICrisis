@@ -48,6 +48,7 @@ Shader "Tomorin/Vale/Rainwash"
             TEXTURE2D(_Relief);SAMPLER(sampler_Relief);
             int _TownCutCount;
             float _TownRain;
+            float4 _TownWeather;
             float4 _TownCuts[8],_TownCutAxes[8],_TownCutNormals[8];
             struct Input {float3 pos:POSITION;float3 normal:NORMAL;half4 tint:COLOR;float3 rib:TEXCOORD0;float3 anchor:TEXCOORD2;};
             struct Varying {float4 clip:SV_POSITION;float3 world:TEXCOORD0;half3 normal:TEXCOORD1;half4 color:TEXCOORD2;float3 rib:TEXCOORD3;};
@@ -159,7 +160,10 @@ Shader "Tomorin/Vale/Rainwash"
                     col+=film*(.47*fresnel+.026)*half3(.21,.32,.45)*saturate(reflected.y+.4);
                     col+=_Alloy*base*(.18+1.05*saturate(reflected.y));
                 }
-                col+=_Light*(1-.65*_TownRain)*i.color.rgb*i.color.rgb*half3(1,.75,.68)*(.16+grain.g*.57+.64*saturate(dot(n,v)));
+                col*=lerp(half3(1,1,1),half3(.92,.63,.49),_TownWeather.x);
+                col*=lerp(half3(1,1,1),half3(.33,.46,.72),_TownWeather.y*(1-saturate(_TownWeather.z)));
+                col+=half3(.006,.015,.031)*_TownWeather.y*saturate(.35+.65*n.y);
+                col+=_Light*(1-.65*_TownRain+.35*_TownWeather.y)*i.color.rgb*i.color.rgb*half3(1,.75,.68)*(.16+grain.g*.57+.64*saturate(dot(n,v)));
                 if(_Light>0 && i.rib.y>.5)
                 {
                     float h=i.rib.x;
@@ -193,7 +197,7 @@ Shader "Tomorin/Vale/Rainwash"
                     col=col*(1-.84*groove*saturate(width*180))+dust*lip*saturate(width*125)*.65;
                     float heat=saturate(1-(_Time.y-_TownCutNormals[k].w)*4.5);
                     float glint=exp2(-abs(vCut)*68)*(1-smoothstep(.08,.35,abs(u)));
-                    col+=half3(2.8,1.15,.38)*glint*heat*heat;
+                    col+=lerp(half3(.12,1.05,3),half3(3,.09,.055),_TownCutAxes[k].w)*glint*heat*heat;
                 }
                 col=lerp(col,dot(col,half3(.28,.58,.14)).xxx,.14);
                 return half4(MixFog(col,i.color.a),1);

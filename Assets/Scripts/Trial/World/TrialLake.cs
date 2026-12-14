@@ -24,6 +24,11 @@ namespace TomorinTrial
             ripples[nextRipple++%ripples.Length]=new Vector4(position.x,position.z,Time.time,strength);
         }
 
+        internal void Wake(Vector3 point,Vector3 velocity)
+        {
+            block.SetVector("_Wake",new Vector4(point.x,point.z,velocity.x,velocity.z));
+        }
+
         internal void Flow(Vector3 position,Vector3 forward,float radius,float strength,float lane)
         {
             block.SetVector("_Surge",new Vector4(position.x,position.z,radius,strength));
@@ -36,11 +41,16 @@ namespace TomorinTrial
                 var wave=ripples[(nextRipple+ripples.Length-1-i)%ripples.Length];
                 float age=now-wave.z;
                 if(wave.w==0 || age*.62f>=1)continue;
-                activeRipples[count++]=new Vector4(wave.x,wave.y,age*4.4f,wave.w*Mathf.Clamp01(1-age*.62f));
+                activeRipples[count++]=new Vector4(wave.x,wave.y,age*Mathf.Lerp(1.6f,4.4f,wave.w),wave.w*Mathf.Pow(1-age*.62f,2));
             }
             block.SetFloat("_RippleCount",count);
             if(count>0)block.SetVectorArray("_Ripples",activeRipples);
             water.SetPropertyBlock(block);
+        }
+        internal void Shadow(Vector3 at,Vector3 direction,float opacity)
+        {
+            block.SetVector("_FishShadow",new Vector4(at.x,at.z,direction.x,direction.z));
+            block.SetFloat("_FishOpacity",opacity);
         }
         float Surface=>transform.position.y-.532f;
 
@@ -101,7 +111,7 @@ namespace TomorinTrial
                 if(Application.isPlaying && Time.unscaledTime<nextRefresh)return;
             }
             float interval=mobile?(stationary?.065f:.032f):(stationary?.05f:.016f);
-            if(town)interval=stationary?.1f:mobile?.05f:.016f;
+            if(town)interval=stationary?.1f:mobile?.05f:.032f;
             nextRefresh=Time.unscaledTime+interval;
             previous=matrix;
             if(!mirror)

@@ -15,7 +15,7 @@ namespace TomorinTrial
         public Vector3 checkpoint, position;
         public float yaw, seconds, health, stamina;
         public int deaths, flasks, energy;
-        public bool inBattle;
+        public bool inBattle, fishDefeated;
 
         static SaveFile Storage => storage ??= new SaveFile(new SaveFileSetupData
         {
@@ -51,6 +51,7 @@ namespace TomorinTrial
                 checkpoint = game.Checkpoint, position = player.transform.position,
                 yaw = player.transform.eulerAngles.y, seconds = game.PlaySeconds, deaths = game.Deaths,
                 health = player.Health, stamina = player.Stamina, flasks = player.Flasks, energy = player.SpellEnergy,
+                fishDefeated = game.FishDefeated,
                 inBattle = game.GateOpen || !player.Alive
             };
             string key = "Slot" + slot;
@@ -83,9 +84,10 @@ namespace TomorinTrial
         {
             if(InTown)
             {
-                save.checkpoint=WorldStart;
+                FishDefeated=save.fishDefeated;
+                save.checkpoint=save.inBattle && !FishDefeated ? QuayStart : WorldStart;
                 var p=save.position;
-                if(Mathf.Abs(p.x)>57.6f || p.z< -271.6f || p.z> -174 || (p.z> -182 && Mathf.Abs(p.x)>5) || p.y<5.7f)
+                if(!(FishDefeated && OnQuayWater(p)) && (Mathf.Abs(p.x)>57.6f || p.z< -271.6f || p.z> -174 || (p.z> -182 && Mathf.Abs(p.x)>5) || p.y<5.7f))
                     save.position=WorldStart;
             }
             Checkpoint = save.checkpoint;

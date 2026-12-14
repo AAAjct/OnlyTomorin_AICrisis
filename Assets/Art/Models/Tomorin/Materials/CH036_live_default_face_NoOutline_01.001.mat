@@ -21,7 +21,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: CH036_live_default_face_NoOutline_01.001
-  m_Shader: {fileID: 4800000, guid: 766ecedae1ac4ec69dcb9c3406d218d3, type: 3}
+  m_Shader: {fileID: 4800000, guid: 8fc872a2c8084c5490ff5e4ccb1ae59c, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -122,7 +122,7 @@ Material:
     - _QueueOffset: 0
     - _ReceiveShadows: 1
     - _SampleGI: 0
-    - _Smoothness: 0.5
+    - _Smoothness: 0.2
     - _SmoothnessTextureChannel: 0
     - _SpecularHighlights: 1
     - _SrcBlend: 1

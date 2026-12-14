@@ -14,7 +14,9 @@ Shader "Tomorin/Moonlit Lake"
             TEXTURE2D(_Mirror); SAMPLER(sampler_Mirror);
             TEXTURE2D(_Normals); SAMPLER(sampler_Normals);
             float4 _Surge, _Course, _Ripples[10];
-            float _RippleCount, _TownRain;
+            float4 _TownWeather;
+            float _RippleCount, _TownRain, _FishOpacity;
+            float4 _FishShadow, _Wake;
             struct Surface {float4 pos:SV_POSITION;float3 world:TEXCOORD0;float2 slope:TEXCOORD1;};
             Surface Vert(float3 position:POSITION)
             {
@@ -90,17 +92,31 @@ Shader "Tomorin/Moonlit Lake"
                 float detail=1-smoothstep(.035,.32,footprint);
                 float2 slope=i.slope+.107*longWave+.078*crossWave;
                 slope=slope*lerp(.32,1,detail)+.051*chop*detail;
-                float white=0,warning=0;
+                float white=0;
                 if(dist<55)
                 {
+                    float2 wake=p-_Wake.xy;
+                    float strength=length(_Wake.zw);
+                    if(strength>.01 && dot(wake,wake)<64)
+                    {
+                        float2 axis=_Wake.zw/strength;
+                        float2 across=float2(-axis.y,axis.x);
+                        float back=.68-dot(wake,axis);
+                        float side=dot(wake,across);
+                        float edge=abs(side)-.26-back*.43+chop.x*.15;
+                        float trail=strength*smoothstep(0,.6,back)*(1-smoothstep(1,3+4*strength,back));
+                        float crest=trail*exp2(-edge*edge*9);
+                        slope+=(across*sign(side)+axis*.43)*crest*sin(edge*9)*.48;
+                        white+=crest*(.9+chop.y)+trail*saturate(1-abs(side))*.42;
+                    }
                     [loop] for(int j=0;j<(int)_RippleCount;j++)
                     {
                         float4 wave=_Ripples[j];
                         float2 v=p-wave.xy;
                         float r=length(v)+.001;
-                        float d=r-wave.z+chop.x*.19;
-                        float amp=wave.w*exp2(-d*d*2.5);
-                        slope+=v/r*(.41*amp*sin(d*6.1));
+                        float d=r-wave.z+chop.x*.09;
+                        float amp=wave.w*exp2(-d*d*lerp(22,3,saturate(wave.w)));
+                        slope+=v/r*(.54*amp*sin(d*13));
                         white+=amp*(.82+.7*chop.y);
                     }
                 }
@@ -112,7 +128,8 @@ Shader "Tomorin/Moonlit Lake"
                     float reach=length(rel)+.001;
                     float2 outflow=rel/reach;
                     float d=reach-_Surge.z+.16*crossWave.y+.07*chop.x;
-                    float amp=_Surge.w*exp2(-d*d*4);
+                    float amp=_Surge.w*exp2(-d*d*8);
+                    float broken=saturate(.52+.55*crossWave.x+.72*chop.y+.23*longWave.y);
                     if(_Course.z< -1.5)amp*=smoothstep(-.44,-.27,along/reach);
                     if(_Course.z== -1)
                     {
@@ -121,8 +138,7 @@ Shader "Tomorin/Moonlit Lake"
                         white+=vortex*pow(saturate(.5+.5*sin(5*atan2(rel.y,rel.x)+reach*5+t*11+chop.x)),6);
                     }
                     slope+=outflow*(amp*.52*sin(d*7-t*6));
-                    white+=amp*(.93+.6*chop.x);
-                    warning=amp*amp;
+                    white+=amp*(.15+.78*broken);
                 }
                 float3 normal=normalize(float3(-slope.x,1,-slope.y));
                 float3 reflected=reflect(-view,normal);
@@ -139,6 +155,23 @@ Shader "Tomorin/Moonlit Lake"
                 half fresnel=.036+.964*pow(1-saturate(dot(view,normal)),5);
                 half3 deep=lerp(half3(.005,.032,.039),half3(.012,.083,.087),saturate(.53+.31*longWave.x+2.6*(i.world.y+.032)));
                 half3 color=lerp(deep,reflection*half3(.78,.89,.98),.23+.75*fresnel);
+                // Feather moonlight across the court and the town quay, following the existing waves.
+                float2 basin=float2(p.x,p.y-lerp(35.5,-159,_TownWeather.w))/lerp(float2(19,19),float2(24,15),_TownWeather.w);
+                half moonPool=1-smoothstep(.35,1.65,dot(basin,basin));
+                half shimmer=saturate(.48+.38*crossWave.y+.26*longWave.x+.24*chop.x*detail);
+                color+=half3(.036,.104,.16)*moonPool*(.38+shimmer*shimmer)*(1-.72*fresnel);
+                if(_FishOpacity>0)
+                {
+                    float2 r=(p-_FishShadow.xy)*.76;
+                    float2 axis=_FishShadow.zw;
+                    float u=dot(r,axis);
+                    float v=dot(r,float2(-axis.y,axis.x))+.16*chop.x+.65*sin(_Time.y*4+u*.66)*saturate(-u*.2);
+                    float body=length(float2(u*.19,v*.58));
+                    float fins=length(float2((u+.85*abs(v))*.7,v*.34));
+                    float tail=length(float2((u+5.1+.62*abs(v))*.94,v*.49));
+                    float silhouette=1-smoothstep(.71,1.12,min(body,min(fins,tail)));
+                    color=lerp(color,half3(.002,.012,.02)+color*.045,_FishOpacity*silhouette);
+                }
                 float spec=saturate(dot(reflected,normalize(float3(.012,.186,1))));
                 color+=lerp(half3(1,.63,.29),half3(.18,.29,.46),_TownRain)*(.24*pow(spec,60)+1.95*pow(spec,550)*detail);
                 float2 delta=p-float2(0,35.5);
@@ -150,7 +183,6 @@ Shader "Tomorin/Moonlit Lake"
                 color+=half3(.57,.84,.77)*(.25+.75*glint)*(foam+.44*echo)*saturate(.05/width);
                 float lace=smoothstep(.24,.85,white+.33*chop.x+.21*crossWave.y);
                 color=lerp(color,half3(.57,.84,.86)+.33*chop.y,lace*saturate(white));
-                color+=half3(1.8,.51,.13)*warning*(.72+.42*chop.y);
                 Light key=GetMainLight(TransformWorldToShadowCoord(i.world));
                 color*=lerp(.42,1,key.shadowAttenuation);
                 return half4(lerp(color,unity_FogColor.rgb,smoothstep(24,109,dist)*.88),1);

@@ -30,7 +30,7 @@ namespace TomorinTrial
         bool basicLight,wasGuarding;
 
         internal static bool IsBasicLight(TrialFighter actor)
-            =>actor is TrialPlayer player && player.Action==FighterAction.Light && player.Combo>=0 && player.Combo<=2;
+            =>actor is TrialPlayer player && player.Action==FighterAction.Light && TrialPlayer.GroundLight(player.Combo);
 
         public void Reset()
         {

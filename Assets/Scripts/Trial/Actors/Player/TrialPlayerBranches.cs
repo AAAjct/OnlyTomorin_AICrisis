@@ -17,7 +17,49 @@ namespace TomorinTrial
         public const int LoftingDraw=68,AerialCascade=69;
         public const int ParryMirror=70,ParryAscend=71,SwordRecallCut=72,SwordRecallRise=73;
         public const int SwordGuardReturn=74,MirrorPrismStrike=75;
-        public const int EmberReturn=76;
+        public const int EmberReturn=76, TwinFinish=77, ChaseRoll=78, MountainBreak=79;
+        public bool WeakHeavy {get;private set;}
+        internal static bool GroundLight(int move)=>move is 0 or CrossDraw or LowReap or EmberReturn or TwinFinish or 16;
+        internal static bool GroundHeavy(int move)=>move is 0 or 18 or 19 or 15 or ChaseRoll or FlowingSweep or MountainBreak;
+        static int GroundLink(bool heavy,int move,bool nextHeavy)
+        {
+            if(heavy)
+            {
+                if(!nextHeavy)return 16;
+                return move switch {0 or 15 or ChaseRoll=>18,18 or FlowingSweep=>19,_=>0};
+            }
+            return move switch
+            {
+                0 or 16=>nextHeavy?15:CrossDraw,
+                CrossDraw=>nextHeavy?ChaseRoll:LowReap,
+                LowReap=>nextHeavy?FlowingSweep:EmberReturn,
+                EmberReturn=>nextHeavy?MountainBreak:TwinFinish,
+                _=>0
+            };
+        }
+        internal static float GroundWindow(bool heavy,int move,bool nextHeavy)
+        {
+            if(heavy)return move is 19 or MountainBreak?.85f:nextHeavy?.62f:.80f;
+            return move switch {CrossDraw=>.52f,LowReap=>.54f,EmberReturn=>.58f,TwinFinish=>.85f,_=>.50f};
+        }
+        static float GroundDuration(bool heavy,int move)=>heavy?
+            move switch {0=>.72f,18=>.76f,19=>.92f,15=>.55f,ChaseRoll=>.82f,FlowingSweep=>.78f,_=>.96f}:
+            move switch {CrossDraw=>.50f,LowReap=>.55f,EmberReturn=>.58f,TwinFinish=>.76f,_=>.48f};
+
+        (float damage,float posture) GroundHit(bool heavy)
+        {
+            if(!heavy)return Combo switch
+            {
+                0=>(.90f,8),CrossDraw=>(1,9),LowReap=>(1.05f,10),EmberReturn=>(1.15f,12),
+                TwinFinish=>(1.55f,16),_=>(1.05f,10)
+            };
+            (float damage,float posture) hit=Combo switch
+            {
+                0=>(1.90f,48),18=>(2.25f,60),19=>(2.80f,80),15=>(1.75f,42),
+                ChaseRoll=>(2,48),FlowingSweep=>(2.10f,52),_=>(3,96)
+            };
+            return WeakHeavy?(hit.damage*.55f,hit.posture*.15f):hit;
+        }
         public static bool IsMartialMove(int move)=>move>=HiltStrike && move<=LoftingDraw || move==ParryMirror || move==ParryAscend || move==SwordRecallCut || move==SwordRecallRise;
         public static bool IsBodyStrike(int move)=>move==HiltStrike || move==HeelTurn || move==ElbowBreak || move==ScissorKick;
         public static bool IsMartialAir(int move)=>move==SwordRecallRise || move==ParryAscend || move==LoftingDraw || move==LowVault || move==VaultSweep || move==ScissorKick || move==CloudRake;
@@ -36,10 +78,10 @@ namespace TomorinTrial
         bool repeatLight,repeatHeavy,blockHeldLight,blockHeldHeavy,preferHeldHeavy;
         void ReadHeldAttacks(TrialInput input)
         {
-            repeatLight=input.AttackHeld;repeatHeavy=!LightOnly && input.HeavyHeld;
+            repeatLight=input.AttackHeld;repeatHeavy=input.HeavyHeld;
             if(!repeatLight || input.Attack)blockHeldLight=false;
             if(!repeatHeavy || input.Heavy)blockHeldHeavy=false;
-            if(!LightOnly && input.Heavy)preferHeldHeavy=true;
+            if(input.Heavy)preferHeldHeavy=true;
             else if(input.Attack)preferHeldHeavy=false;
         }
         bool HeldAttack(bool heavy)
@@ -57,14 +99,21 @@ namespace TomorinTrial
                 attackInputAge+=dt;
                 bool attacking=Action==FighterAction.Light || Action==FighterAction.Heavy;
                 bool heavy=Action==FighterAction.Heavy,nextHeavy=attackInputs.Peek().heavy;
-                int followup=heavy?(nextHeavy?HeavyHeavyBranch(Combo):HeavyLightBranch(Combo)):(nextHeavy?LightHeavyBranch(Combo):WeaponLightLink(Combo));
-                // A heavy-only extension must not expire a queued light that waits for recovery.
-                float link=followup<0?1:heavy?HeavyLinkProgress(Combo):LightLinkProgress(Combo);
+                float link=1;
+                if(BasicAttacksOnly)
+                {
+                    if(attacking && Combo!=AirStep)link=GroundWindow(heavy,Combo,nextHeavy);
+                }
+                else
+                {
+                    int followup=heavy?(nextHeavy?HeavyHeavyBranch(Combo):HeavyLightBranch(Combo)):(nextHeavy?LightHeavyBranch(Combo):WeaponLightLink(Combo));
+                    if(followup>=0)link=heavy?HeavyLinkProgress(Combo):LightLinkProgress(Combo);
+                }
                 float lease=attacking?Mathf.Max(InputBuffer,ActionDuration*link+.15f):InputBuffer;
                 if(attackInputAge>lease)ClearAttackInputs();
             }
             if(input.Attack)QueueAttack(false);
-            if(!LightOnly && input.Heavy)QueueAttack(true);
+            if(input.Heavy)QueueAttack(true);
         }
         void QueueAttack(bool heavy)
         {
@@ -108,7 +157,7 @@ namespace TomorinTrial
         }
         // Routes have one purpose and a recovery boundary. -1 means finish the
         // current move; a queued press can start a fresh route after recovery.
-        int WeaponLightLink(int move)=>move==LowReap && animationRig.HasDualBlades?EmberReturn:NextLight(move);
+        int WeaponLightLink(int move)=>move==LowReap?EmberReturn:NextLight(move);
         static int NextLight(int move)=>move switch
         {
             0 or 12 or BlinkHorizontalSlash or MirrorPrismStrike=>CrossDraw,
@@ -157,11 +206,12 @@ namespace TomorinTrial
             _=>LightHeavyBranch(move)
         };
         public static bool IsComboEnd(bool heavy,int move)=>
+            BasicAttacksOnly?(heavy?move is 19 or MountainBreak:move==TwinFinish):
             (heavy?HeavyLightBranch(move):NextLight(move))<0 && (heavy?HeavyHeavyBranch(move):LightHeavyBranch(move))<0;
         static float HeavyLinkProgress(int move)=>move==0?.53f:move==GatheredPierce?.61f:move==18?.59f:move==19?.74f:move==ParryMirror?.76f:move==AerialCascade?.80f:move==FallingDraw?.72f:move==AirFan?.78f:move==DoubleFang?.74f:move==ParryTriple?.70f:move==6?.70f:move==DodgeDragon?.84f:move==ThunderDragon?.62f:move==SpiralSword?.55f:.66f;
         public static bool IsAirBlade(int move)=>move>=AirBladeFirst && move<=AirBladeThird;
         public static bool IsDive(int move)=>move==20 || move==AirSandDive;
         public static bool HasSwordContact(int move)=>move!=MirrorPrismStrike && move!=SwordGuardReturn && move!=AerialCascade && !IsBodyStrike(move) && move!=LowVault && move!=AirStep && move!=AirFan && move!=WallRebound && move!=DoubleFang && move!=3 && move!=6 && !IsAirBlade(move) && !IsDive(move) && move!=ParryTriple && move!=ThunderDragon && move!=SpiralSword && move!=DodgeDragon;
-        public bool IsFinishingCut=>Combo==EmberReturn || Combo==WheelFinish || Combo==RollFlash || Combo==6 || Combo==14 || Combo==17 || Combo==19 || IsDive(Combo) || Combo==24;
+        public bool IsFinishingCut=>Combo is TwinFinish or MountainBreak || Combo==WheelFinish || Combo==RollFlash || Combo==6 || Combo==14 || Combo==17 || Combo==19 || IsDive(Combo) || Combo==24;
     }
 }

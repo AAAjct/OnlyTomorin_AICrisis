@@ -6,10 +6,10 @@ namespace TomorinTrial
     {
         const float TerraceHealth=1800;
         public bool IsBoss { get; private set; }
-        public float BodyRadius => IsBoss?.75f:RunGuardKind==TrialRunGuardKind.Takosaki?.62f:.38f;
+        public float BodyRadius => Boss && Boss.WaterDuel?1.65f:IsBoss?.75f:RunGuardKind==TrialRunGuardKind.Takosaki?.62f:.38f;
         public bool Awakened { get; private set; }
         public bool PhaseTwo => IsBoss && Health < MaxHealth * .55f;
-        public string DisplayName => Champion?TrialChampionCatalog.Name(Champion.Kind):IsBoss?"司潮者 · 沧溟":RunGuardKind switch
+        public string DisplayName => Champion?TrialChampionCatalog.Name(Champion.Kind):IsBoss?"大肥鱼":RunGuardKind switch
         {
             TrialRunGuardKind.DoroXueLian => "雪莲 · 冰咒师",
             TrialRunGuardKind.Takosaki => "章鱼小祥 · 潮击",
@@ -78,7 +78,14 @@ namespace TomorinTrial
             // A posture break always keeps its full execution window, even when escape is queued.
             if(resolvePending && (!Vulnerable || ActionTime>=ActionDuration))
             {
-                resolvePending=false;pressureHits=0;resolveTime=2.5f;resolveCooldown=7;
+                resolvePending=false;pressureHits=0;resolveCooldown=7;
+                if(Boss && Boss.WaterDuel)
+                {
+                    FlinchRemaining=0;ClearCombatHold();
+                    Boss.EscapePressure();
+                    return;
+                }
+                resolveTime=2.5f;
                 ClearCombatHold();Posture=0;Begin(FighterAction.Free,0);
                 if(Champion)Champion.BreakPressure();
                 else if(Boss){Boss.CancelAttack();Boss.StartSkill(DeepFishSkill.ReverseTail);}
@@ -88,7 +95,7 @@ namespace TomorinTrial
         }
         void RecordPressure(TrialFighter attacker)
         {
-            if(Boss && Boss.WaterDuel)return;
+            if(Boss && Boss.WaterDuel && (Boss.Diving || Boss.Skill==DeepFishSkill.Enrage))return;
             if(!IsBoss || !(attacker is TrialPlayer) || resolveCooldown>0 || !Alive)return;
             if(pressureClock-lastPressureHit>1.1f){pressureHits=0;pressureStarted=pressureClock;}
             lastPressureHit=pressureClock;pressureHits++;
@@ -108,14 +115,15 @@ namespace TomorinTrial
         public void Initialize(TrialGame owner,Vector3 position,bool boss,GameObject bossModel=null)
         {
             IsBoss=boss;Spawn=position;transform.position=position;
-            Configure(owner,boss?1400:105,100,boss?.72f:.34f,boss?2.7f:1.95f);
+            bool giant=boss && owner.Level==TrialLevel.BigFish;
+            Configure(owner,boss?1400:105,100,giant?1.65f:boss?.72f:.34f,giant?5.4f:boss?2.7f:1.95f);
             name=DisplayName;
             if(boss)
             {
                 if(!bossModel)throw new System.InvalidOperationException("DeepSeek model is required for the boss encounter.");
                 Boss=gameObject.AddComponent<TrialBoss>();Boss.Initialize(this,owner,bossModel);
                 Visual=Boss.Visual;renderers=Visual.GetComponentsInChildren<Renderer>();
-                DisableShadows(Visual);
+                foreach(var part in renderers)part.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.On;
                 transform.rotation=Quaternion.Euler(0,180,0);return;
             }
             if(!owner.NaiWaModel)throw new System.InvalidOperationException("NaiWa model is required for guards.");
@@ -274,6 +282,7 @@ namespace TomorinTrial
         {
             if(!Alive || (!IsBoss && CoffinSealed) || (IsBoss && !game.GateOpen))return false;
             if(Champion && Champion.TerraceDuel && !Awakened)return false;
+            if(game.QuayDuel && game.FishEntering)return false;
             if(attacker is TrialPlayer && Invulnerable)return false;
             if(attacker is TrialPlayer runPlayer)damage=runPlayer.ModifyRunDamage(this,damage,ref postureDamage);
             bool exposed=Vulnerable;
@@ -311,13 +320,14 @@ namespace TomorinTrial
                 RecordPressure(attacker);return true;
             }
             if(!IsBoss && attacker){Recoil=Vector3.ProjectOnPlane(transform.position-attacker.transform.position,Vector3.up).normalized*Mathf.Clamp(damage*.045f,1,4);recoilVelocity=Recoil;}
+            if(Boss && attacker)Recoil=Vector3.ProjectOnPlane(transform.position-attacker.transform.position,Vector3.up).normalized;
             if(Boss && Boss.WaterDuel && Boss.Recovering){damage*=1.2f;postureDamage*=1.35f;}
             Impact(attacker,damage*(exposed?1.65f:braced?.65f:1)*(Boss && Boss.Boon==TrialBossBoon.IronScales?.92f:1));
             if(!Alive) {game.OnEnemyDied(this,attacker as TrialPlayer,awardSpellEnergy);return true;}
             if(IsBoss && !Awakened)game.SealArena();
             Awakened=true;if(!ResolveActive)Posture+=postureDamage*(braced?.45f:1);
             if(!exposed && (Posture>=PostureLimit || (!IsBoss && Action==FighterAction.Free)))
-            {Posture=0;Begin(FighterAction.Stagger,IsBoss?1.35f:.55f);cooldown=.6f;if(Boss)Boss.CancelAttack();}
+            {Posture=0;Begin(FighterAction.Stagger,game.QuayDuel?2.4f:IsBoss?1.35f:.55f);cooldown=.6f;if(Boss)Boss.CancelAttack();}
             RecordPressure(attacker);
             HitFlinch(attacker);
             return true;
@@ -360,7 +370,7 @@ namespace TomorinTrial
         }
 
         internal bool CanBeSpellExecuted=>Alive && isActiveAndEnabled && !IsBoss && !CoffinSealed;
-        internal bool CanBeSpellDamaged=>IsBoss && Alive && isActiveAndEnabled && game.GateOpen && !Invulnerable && !CoffinSealed;
+        internal bool CanBeSpellDamaged=>IsBoss && Alive && isActiveAndEnabled && game.GateOpen && !Invulnerable && !CoffinSealed && !game.FishEntering;
         internal bool CanBeCoffined=>CanBeSpellExecuted || CanBeSpellDamaged;
 
         internal bool DamageWithSpell(TrialPlayer caster,float healthFraction,float postureDamage,bool awardSpellEnergy)
@@ -388,20 +398,21 @@ namespace TomorinTrial
                 if(Posture<PostureLimit)
                 {
                     if(defender && Boss.RetainNextBeat())return;
-                    Begin(FighterAction.Stagger,.55f);Boss.CancelAttack();return;
+                    Begin(FighterAction.Stagger,game.QuayDuel?Boss.ParryOpening:.55f);Boss.CancelAttack();return;
                 }
             }
-            Posture=0;Begin(FighterAction.Stagger,IsBoss?1.8f:2.0f);cooldown=.6f;if(Boss)Boss.CancelAttack();
+            Posture=0;Begin(FighterAction.Stagger,game.QuayDuel?2.4f:IsBoss?1.8f:2.0f);cooldown=.6f;if(Boss)Boss.CancelAttack();
         }
         public void ScaleForParty(int players)
         {
             int extra=Mathf.Max(1,players)-1;
-            float maximum=Champion?(Champion.TerraceDuel?TerraceHealth:TrialChampionCatalog.Health(Champion.Kind))*(1f+extra):IsBoss?1400*(1f+extra):GuardBaseHealth*(1+Mathf.Min(3,extra)*.55f);
+            float maximum=Champion?(Champion.TerraceDuel?TerraceHealth:TrialChampionCatalog.Health(Champion.Kind))*(1f+extra):IsBoss?(game.QuayDuel?7200:1400)*(1f+extra):GuardBaseHealth*(1+Mathf.Min(3,extra)*.55f);
             maximum*=runHealthScale*TrialDifficultySettings.HealthScale(game.Difficulty)*(Champion?Champion.KillHealthScale:1);
             if(Mathf.Approximately(MaxHealth,maximum))return;
             float ratio=MaxHealth>0?Health/MaxHealth:1;
             MaxHealth=maximum;Health=maximum*ratio;
             float limit=(Champion && !Champion.TerraceDuel?(Champion.IsRemnant?340:180):100)*(1+extra*(IsBoss?.55f:.2f))*(Champion?Champion.KillPostureScale:1);
+            if(game.QuayDuel && Boss)limit=220;
             Posture=Posture/PostureLimit*limit;PostureLimit=limit;
         }
         internal void BossBegin(FighterAction next,float duration)=>Begin(next,duration);
@@ -414,7 +425,15 @@ namespace TomorinTrial
             transform.position=point;
             if(surfaced){verticalSpeed=0;motor.enabled=true;}
         }
-        internal void BossMove(Vector3 velocity,float dt)=>Move(velocity,dt);
+        internal void BossMove(Vector3 velocity,float dt)
+        {
+            if(Boss && game.QuayDuel)
+            {
+                var position=transform.position;
+                motor.Move(TrialBoss.QuayBodyPoint(position+velocity*dt)-position);
+            }
+            else Move(velocity,dt);
+        }
         internal void BossFace(Vector3 direction,float speed,float dt)=>Turn(direction,speed,dt);
         internal void BossMotion(float movement){MoveBlend=Mathf.MoveTowards(MoveBlend,movement,Time.deltaTime*7);}
         internal bool AddTerracePosture(float amount,bool force)

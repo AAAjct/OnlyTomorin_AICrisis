@@ -112,9 +112,9 @@ namespace TomorinTrial.Editor
                 float after=foe.Health;yield return .06f;for(int i=0;i<5;i++)tick(default,.02f);
                 Check(foe.Health==after,"One light swing cannot repeatedly damage the same opponent");
                 reset();player.ReceiveHit(foe,50,10,true);yield return .08f;
-                var veil=Field<Image>(game.Hud,"damageVeil");var caption=Field<Text>(game.Hud,"damageCaption");
-                Check(veil.color.a>.1f && caption.text.Contains("50"),"Actual health loss displays a red screen-edge cue and damage amount");
-                Check(!veil.raycastTarget && !caption.raycastTarget,"Damage feedback does not intercept gameplay or touch UI");
+                var veil=Field<Image>(game.Hud,"damageVeil");
+                Check(veil.color.a>.1f && !veil.transform.parent.Find("Damage · health loss"),"Health loss shows red screen edges without a damage caption");
+                Check(!veil.raycastTarget,"Damage feedback does not intercept gameplay or touch UI");
                 var shell=Resources.Load<Material>("Trial/VFX/TideShell");var sigil=Resources.Load<Material>("Trial/VFX/TideSigil");
                 Check(shell && sigil && !UnityEditor.ShaderUtil.ShaderHasError(shell.shader) && !UnityEditor.ShaderUtil.ShaderHasError(sigil.shader),"Both authored VFX shaders compile without errors");
                 Check(Resources.Load<Mesh>("Trial/VFX/TideCrown").vertexCount>200 && Resources.Load<Mesh>("Trial/VFX/TidePearl").vertexCount>900,"Authored tidal crown and pearl meshes are available in Resources");

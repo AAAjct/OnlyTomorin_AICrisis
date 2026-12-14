@@ -630,6 +630,70 @@ public static partial class TrialComboFlowValidation
             Check(p.Action==FighterAction.Free,"New sakura route stops when input is released at "+fps+" FPS");
         }
     }
+    [UnityEditor.MenuItem("Tools/Tomorin/Verify ground combos")]
+    public static void VerifyGroundCombos()=>Debug.Log(GroundChecks());
+
+    public static string GroundChecks()
+    {
+        game=UnityEngine.Object.FindAnyObjectByType<TrialGame>();
+        if(!Application.isPlaying || !game || !game.Ready || TrialNetworkManager.SessionActive)
+            throw new Exception("Open an offline trial in Play Mode first");
+        p=game.CreateCompanion(2,TrialOutfit.BingYan);
+        input=game.gameObject.AddComponent<TrialInput>();
+        checks.Clear();
+        try
+        {
+            void ResetActor()
+            {
+                p.Restore(game.Checkpoint+Vector3.right*3);
+                Physics.SyncTransforms();
+            }
+            foreach(int fps in new[]{30,60,120})
+            {
+                step=1f/fps;
+                void Route(string keys,params int[] expected)
+                {
+                    ResetActor();
+                    for(int i=0;i<keys.Length;i++)
+                    {
+                        bool heavy=keys[i]=='H';
+                        Tick(step,(byte)(heavy?2:1));
+                        for(int n=0;n<fps && (p.Combo!=expected[i] || p.Action!=(heavy?FighterAction.Heavy:FighterAction.Light));n++)Tick(step);
+                        Check(p.Combo==expected[i] && p.Action==(heavy?FighterAction.Heavy:FighterAction.Light),keys+" step "+i+" @ "+fps);
+                    }
+                }
+                Route("LLLLL",0,42,43,76,77);
+                Route("LHHH",0,15,18,19);
+                Route("LLHH",0,42,78,18);
+                Route("LLLHH",0,42,43,37,19);
+                Route("LLLLH",0,42,43,76,79);
+                Route("HLHLL",0,16,15,16,42);
+                Route("HHHHH",0,18,19,0,18);
+                Check(p.WeakHeavy && Mathf.Abs(p.Stamina-110)<.1f && p.CaptureNetwork(1).weakHeavy,"Four powered attacks and a weak fifth");
+                var state=p.CaptureNetwork(2);
+                ResetActor();
+                p.ApplyNetwork(state,0);
+                Check(p.WeakHeavy && p.Action==FighterAction.Heavy && p.Combo==18,"Replicated weak heavy");
+                ResetActor();Tick(step,1);Tick(step,1);Tick(step,2);Advance(.58f);
+                Check(p.Combo==TrialPlayer.ChaseRoll,"Buffered LLH");
+                ResetActor();Tick(step,1,8);Advance(.32f,8);Tick(step,2,8);Advance(.32f,8);
+                Check(p.Combo==TrialPlayer.ChaseRoll,"Held light interrupted by heavy");
+                ResetActor();Tick(step,2,4);Advance(.57f,4);
+                Check(p.Combo==18 && p.Action==FighterAction.Heavy,"Held heavy");
+                ResetActor();Tick(step,2);Advance(.28f);Tick(step,1);Advance(.14f);
+                Check(p.Action==FighterAction.Heavy,"Direct heavy to light has recovery");
+                ResetActor();Tick(step,2);Advance(.28f);Tick(step,4);Tick(step,1);Advance(.14f);
+                Check(p.Action==FighterAction.Light && p.Combo==0,"Heavy dodge light");
+            }
+            return "PASS "+checks.Count+" ground combo checks";
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(input);
+            UnityEngine.Object.DestroyImmediate(p.gameObject);
+        }
+    }
+
     public static string Main()
     {
         game=UnityEngine.Object.FindAnyObjectByType<TrialGame>();

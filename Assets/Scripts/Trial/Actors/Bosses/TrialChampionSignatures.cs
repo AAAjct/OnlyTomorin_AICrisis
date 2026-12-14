@@ -105,6 +105,17 @@ namespace TomorinTrial
         void SignatureContactArt()
         {
             game.Effects.SignatureSlash(transform.position+Vector3.up*1.05f,heading,Kind,Mathf.Min(6,Move.range),MoveIndex+beat);
+            if(Move.shape==ChampionShape.Counter && !counterTriggered)return;
+            string sound=Kind==ChampionKind.FeiBi?"bossFist":Kind==ChampionKind.NuoNuo?"bossSilk":Move.shape switch
+            {
+                ChampionShape.Ring=>null,
+                ChampionShape.Fissure or ChampionShape.Pillars or ChampionShape.Avalanche or ChampionShape.Stomp or ChampionShape.Dive=>"bossRift",
+                ChampionShape.SilkLine or ChampionShape.Tether or ChampionShape.Snare or ChampionShape.Lash or ChampionShape.OrbitWhip=>"bossSilk",
+                ChampionShape.SweepRay or ChampionShape.Vacuum or ChampionShape.Snipe=>"bossRay",
+                ChampionShape.Bullets or ChampionShape.Flight or ChampionShape.Ricochet or ChampionShape.Pellets or ChampionShape.SlideVolley or ChampionShape.Rocket or ChampionShape.Turret or ChampionShape.Mine=>"bossVolley",
+                _=>"bossBlade"
+            };
+            if(sound!=null)game.Effects.Sound(sound,transform.position,Kind==ChampionKind.Penguin?.8f:1);
         }
         bool ContactSignature()
         {

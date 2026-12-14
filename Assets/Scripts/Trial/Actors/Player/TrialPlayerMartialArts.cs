@@ -10,6 +10,7 @@ namespace TomorinTrial
 
         public static float SwordStaminaCost(bool heavy,int move)
         {
+            if(BasicAttacksOnly && (heavy?GroundHeavy(move):GroundLight(move)))return heavy?130:0;
             if(move==SwordRecallRise)return 14;
             if(move==ParryMirror || move==SwordRecallCut)return 12;
             if(move==ParryAscend)return 8;

@@ -8,15 +8,15 @@ namespace TomorinTrial
         sealed class SignatureRibbon
         {
             public LineRenderer core,halo;
-            public Color color;
+            public Color color,coreColor;
             public float until,duration,width;
         }
         readonly SignatureRibbon[] signatureRibbons=new SignatureRibbon[72];
         int nextSignatureRibbon;
-        Material signatureMaterial;
+        Material signatureMaterial,bossGlow;
         Material bladeGlint;
         internal Material BladeGlintMaterial=>bladeGlint?bladeGlint:bladeGlint=new Material(Resources.Load<Shader>("Trial/VFX/SteelGlint"));
-        SignatureRibbon Ribbon(Color tint,float width,float life,int count)
+        SignatureRibbon Ribbon(Color tint,float width,float life,int count,bool contact=false,bool boss=false)
         {
             int slot=nextSignatureRibbon++%signatureRibbons.Length;var r=signatureRibbons[slot];
             if(r==null)
@@ -26,9 +26,11 @@ namespace TomorinTrial
                 r.core=RibbonLine(root.transform,"Pearl core");r.halo=RibbonLine(root.transform,"Soft colored wake");
                 r.core.widthCurve=r.halo.widthCurve=new AnimationCurve(new Keyframe(0,.025f),new Keyframe(.22f,.8f),new Keyframe(.55f,1),new Keyframe(1,.025f));
             }
+            r.core.sharedMaterial=boss?bossGlow:contact?contactStroke:signatureMaterial;
+            r.halo.sharedMaterial=boss?bossGlow:signatureMaterial;
             r.core.enabled=r.halo.enabled=true;r.color=tint;r.duration=life;r.until=Time.time+life;r.width=width;
             r.core.positionCount=r.halo.positionCount=count;r.core.widthMultiplier=width*.22f;r.halo.widthMultiplier=width;
-            r.core.startColor=r.core.endColor=Color.Lerp(tint,Color.white,.65f);tint.a=.36f;r.halo.startColor=r.halo.endColor=tint;return r;
+            r.core.startColor=r.core.endColor=r.coreColor=Color.Lerp(tint,Color.white,boss?.08f:.65f);tint.a=.36f;r.halo.startColor=r.halo.endColor=tint;return r;
         }
         LineRenderer RibbonLine(Transform parent,string label)
         {
@@ -121,7 +123,7 @@ namespace TomorinTrial
                 if(r==null || !r.core.enabled)continue;
                 float left=r.until-Time.time;if(left<=0){r.core.enabled=r.halo.enabled=false;continue;}
                 r.halo.enabled=!TrialGraphicsBudget.Performance;
-                float fade=Mathf.Clamp01(left/r.duration);Color c=Color.Lerp(r.color,Color.white,.65f);c.a=fade;r.core.startColor=r.core.endColor=c;
+                float fade=Mathf.Clamp01(left/r.duration);Color c=r.coreColor;c.a=fade;r.core.startColor=r.core.endColor=c;
                 c=r.color;c.a=fade*.36f;r.halo.startColor=r.halo.endColor=c;
                 r.halo.widthMultiplier=r.width*(1+(1-fade)*.8f);r.core.widthMultiplier=r.width*.22f*fade;
             }

@@ -93,6 +93,7 @@ namespace TomorinTrial
             if(cue.cue==TrialCombatCue.SwordGuardReturn)
             {
                 Sound("parry",cue.position,.95f);Sound("swing",cue.position,1.15f);
+                ParryRing(cue.position,cue.forward);
                 Burst(cue.position,new Color(.35f,.8f,1),32);
                 if(local){game.CameraRig.Kick(.15f);Rumble(.3f,.55f,.08f);}
                 return true;

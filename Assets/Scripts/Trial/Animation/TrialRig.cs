@@ -61,6 +61,7 @@ namespace TomorinTrial
             {
                 hatRest=hat.localRotation;
                 hatAxes=Quaternion.Inverse(hat.rotation)*model.rotation;
+                if(player && hat.gameObject.activeSelf && Application.isPlaying)PrepareTassel();
             }
             leftLeg=Find("leftthigh");rightLeg=Find("rightthigh");leftFoot=Find("leftfoot");rightFoot=Find("rightfoot");
             rightArm=Find("arm_stretch_r");rightElbow=Find("forearm_stretch_r");RightHand=Find("hand_r");
@@ -181,14 +182,66 @@ namespace TomorinTrial
             {
                 GuideBlade(true,posedSwordRotation);
                 GuideBlade(false,posedEmber);
-                ContactScenery(changed);
-                UpdateCut(changed,Time.time);
             }
+            if(player)ContactScenery(changed);
+            if(offhandWeapon)UpdateCut(changed,Time.time);
             if(fighter.Action==FighterAction.Heal && head && leftHand)
                 PoseDrink(fighter.Progress,transform.TransformPoint(posedOffhand),posedLeftHint);
             TickHat(Time.deltaTime);
             if(player)player.SamplePerfectDodgeTrail();
             hasRenderedPose=true;renderingTransition=false;
+        }
+
+        Mesh hatMesh;
+        Vector3[] hatVertices;
+        readonly List<(int index,Vector3 rest,int joint)> tassel=new();
+        readonly Vector3[] bends=new Vector3[3],bendSpeeds=new Vector3[3];
+        readonly Matrix4x4[] tasselPose=new Matrix4x4[3];
+        Vector3 lastKnot;
+        // Z is up in the hat mesh. The cord and brass bead share the brim's material.
+        static readonly Vector3 knot=new(-.00188f,.00142f,-.00076f);
+
+        void PrepareTassel()
+        {
+            hatMesh=hat.GetComponent<MeshFilter>().mesh;
+            hatMesh.MarkDynamic();
+            hatVertices=hatMesh.vertices;
+            var uv=hatMesh.uv;
+            for(int i=0;i<hatVertices.Length;i++)
+            {
+                var p=hatVertices[i];
+                bool cord=uv[i].y>.89f && uv[i].x>.38f && uv[i].x<.5f;
+                if(p.z>-.00086f || !cord && p.z>-.0016f)continue;
+                tassel.Add((i,p,p.z>-.00115f?0:p.z>-.0016f?1:2));
+            }
+            lastKnot=hat.TransformPoint(knot);
+        }
+
+        void TickTassel(float dt)
+        {
+            var at=hat.TransformPoint(knot);
+            var travel=at-lastKnot;lastKnot=at;
+            var velocity=travel.sqrMagnitude<1?travel/dt:Vector3.zero;
+            float t=Time.time;
+            float gust=.68f+.34f*Mathf.Sin(t*.83f)+.18f*Mathf.Sin(t*2.3f);
+            var wind=new Vector3(gust+.24f*Mathf.Sin(4.1f*t),0,.37f+.21f*Mathf.Sin(2.7f*t));
+            var force=hat.InverseTransformDirection(wind*.42f-Vector3.ClampMagnitude(velocity,7)*.12f);
+            var rest=new Vector3(0,.5f,-.866f);
+            var pivot=knot;
+            var offset=Vector3.zero;
+            for(int i=0;i<3;i++)
+            {
+                var target=i==0?force:bends[i-1];
+                bends[i]=Vector3.SmoothDamp(bends[i],target,ref bendSpeeds[i],.085f+i*.025f,Mathf.Infinity,dt);
+                var bend=Vector3.ProjectOnPlane(bends[i],rest)*(.68f+.46f*i);
+                var rotation=Quaternion.FromToRotation(rest,rest+bend);
+                tasselPose[i]=Matrix4x4.TRS(pivot+offset,rotation,Vector3.one)*Matrix4x4.Translate(-pivot);
+                var step=rest*(i==0?.00024f:.00043f);
+                offset+=rotation*step-step;
+                pivot+=step;
+            }
+            foreach(var v in tassel)hatVertices[v.index]=tasselPose[v.joint].MultiplyPoint3x4(v.rest);
+            hatMesh.SetVertices(hatVertices);
         }
 
         void TickHat(float dt)
@@ -213,6 +266,7 @@ namespace TomorinTrial
             hatVelocity=(frequency*(carry*cos-offset*sin)-damping*wave)*fade;
             hatTilt=Vector2.ClampMagnitude(target+wave*fade,3.5f);
             hat.localRotation=hatRest*hatAxes*Quaternion.Euler(hatTilt.x,0,hatTilt.y)*Quaternion.Inverse(hatAxes);
+            if(hatMesh)TickTassel(dt);
         }
 
         // Lowest point of the tucked pose relative to the upright pivot, sampled
@@ -278,12 +332,30 @@ namespace TomorinTrial
                 swordAngles=new Vector3(85,side*64,12);
                 Leg(leftLeg,leftFoot,-side*34);Leg(rightLeg,rightFoot,side*34);
             }
-            bool dance=offhandWeapon && action==FighterAction.Light && TrialPlayer.IsAdvancingCut(combo);
+            bool dance=player && action==FighterAction.Light && TrialPlayer.GroundLight(combo) && combo!=16;
             bool jumping=IsJump(action,combo);
             if(dance)
             {
                 Dance(combo,p,ref hand,ref offhand,ref swordRotation,ref emberRotation,ref lean,ref twist,ref bank,ref rootTurn);
                 rootPivot=Vector3.up*.52f;
+            }
+            else if(player && (action==FighterAction.Heavy && TrialPlayer.GroundHeavy(combo) || action==FighterAction.Light && combo==16))
+            {
+                DualPose(combo,action==FighterAction.Heavy,p,ref hand,ref offhand,ref swordRotation,
+                    ref emberRotation,ref lean,ref twist,ref bank);
+                if(combo==TrialPlayer.ChaseRoll)
+                {
+                    float roll=Ease(.03f,.42f,p);
+                    rootTurn=Quaternion.Euler(360*roll,0,-16*Mathf.Sin(roll*Mathf.PI));
+                    rootPivot=Vector3.up*.79f;
+                    Leg(leftLeg,leftFoot,56*Mathf.Sin(roll*Mathf.PI));
+                    Leg(rightLeg,rightFoot,-49*Mathf.Sin(roll*Mathf.PI));
+                }
+                if(combo==TrialPlayer.FlowingSweep)
+                {
+                    rootTurn=Quaternion.Euler(0,360*Ease(.07f,.60f,p),0);
+                    rootPivot=Vector3.up*.72f;
+                }
             }
             else if(jumping)
             {
@@ -299,7 +371,7 @@ namespace TomorinTrial
                 bool heavy=action==FighterAction.Heavy;
                 float swing=Mathf.SmoothStep(0,1,Mathf.InverseLerp(heavy?.20f:.10f,heavy?.58f:.51f,p));
                 float recover=Mathf.SmoothStep(0,1,Mathf.InverseLerp(heavy?.69f:.55f,1,p));
-                bool groundedCut=player && (combo==TrialPlayer.CrossDraw || combo==0 || combo==1 || combo==2 || combo==4 || combo==18 || combo==19 || combo==TrialPlayer.WheelFinish || combo==TrialPlayer.LowReap || combo==TrialPlayer.RetreatDraw || combo==TrialPlayer.ThreadPierce);
+                bool groundedCut=player && (combo==TrialPlayer.EmberReturn || combo==TrialPlayer.CrossDraw || combo==0 || combo==1 || combo==2 || combo==4 || combo==18 || combo==19 || combo==TrialPlayer.WheelFinish || combo==TrialPlayer.LowReap || combo==TrialPlayer.RetreatDraw || combo==TrialPlayer.ThreadPierce);
                 if(groundedCut)
                 {
                     float contact=heavy?.33f:TrialPlayer.IsAdvancingCut(combo)?.30f:.22f;
@@ -476,6 +548,7 @@ namespace TomorinTrial
                     case 18: // Heavy chain two: reverse rising cut.
                         windup=new Vector3(.12f,.48f,.58f);finish=new Vector3(-.28f,1.40f,.48f);
                         startAngles=new Vector3(145,35,-15);endAngles=new Vector3(-55,-55,20);break;
+                    case TrialPlayer.EmberReturn:
                     case 19: // Heavy chain three: gathered two-handed diagonal finish.
                         windup=new Vector3(-.28f,1.40f,.48f);finish=new Vector3(.35f,.50f,.66f);
                         startAngles=new Vector3(-55,-55,20);endAngles=new Vector3(145,65,-25);break;
@@ -760,11 +833,12 @@ namespace TomorinTrial
             }
             if(action==FighterAction.Stagger)
             {
-                lean=-24*Mathf.Sin(p*Mathf.PI)-16*terraceSlide;
+                float lift=player?player.RushLift:0;
+                lean=-24*Mathf.Sin(p*Mathf.PI)-16*terraceSlide-34*lift;
                 twist=12;hand.z=.13f;
                 offhand.z+=.22f*terraceSlide;
-                Leg(leftLeg,leftFoot,-19*terraceSlide);
-                Leg(rightLeg,rightFoot,24*terraceSlide);
+                Leg(leftLeg,leftFoot,-19*terraceSlide-32*lift);
+                Leg(rightLeg,rightFoot,24*terraceSlide-14*lift);
             }
             if(action==FighterAction.Dodge && combo!=7 && (player || !fighter))
             {

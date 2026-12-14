@@ -634,8 +634,8 @@ namespace TomorinTrial
             foreach(var pair in actors)if(pair.Value==actor)return pair.Key;
             return int.MinValue;
         }
-        public void BroadcastSkillImpact(Vector3 point,Color tint)
-            =>BroadcastEnemyCombat(new TrialCombatEvent{player=-1,cue=TrialCombatCue.SkillImpact,position=point,forward=new Vector3(tint.r,tint.g,tint.b)});
+        public void BroadcastSkillImpact(Vector3 point,Color tint,bool heavy)
+            =>BroadcastEnemyCombat(new TrialCombatEvent{player=-1,cue=TrialCombatCue.SkillImpact,position=point,forward=new Vector3(tint.r,tint.g,tint.b),amount=heavy?1:0});
         internal void BroadcastEnemyCombat(TrialCombatEvent value)
         {
             if(!NetworkServer.active || !boundGame)return;

@@ -69,7 +69,7 @@ namespace TomorinTrial
             {
                 case ChampionShape.Counter:return !counterTriggered;
                 case ChampionShape.BladeWave:
-                    SpawnSpecial(ChampionHazardKind.Blade,muzzle,heading*24,.6f,3);game.Effects.Sound("swing",muzzle);return true;
+                    SpawnSpecial(ChampionHazardKind.Blade,muzzle,heading*24,.6f,3);return true;
                 case ChampionShape.Boomerang:
                     SpawnSpecial(ChampionHazardKind.Boomerang,muzzle,heading*(Kind==ChampionKind.Penguin?16:22),Kind==ChampionKind.Penguin?.8f:.5f,2.8f);return true;
                 case ChampionShape.Ricochet:
@@ -82,7 +82,7 @@ namespace TomorinTrial
                         var h=SpawnSpecial(shape==ChampionShape.Ricochet?ChampionHazardKind.Ricochet:ChampionHazardKind.Bullet,muzzle,Quaternion.AngleAxis(yaw,Vector3.up)*heading*(shape==ChampionShape.Pellets?25:22),.18f,shape==ChampionShape.Pellets?.8f:3);
                         if(h!=null)h.damage=Move.damage*(shape==ChampionShape.Pellets?.68f:1);
                     }
-                    game.Effects.Sound("hit",muzzle,.8f);return true;
+                    return true;
                 case ChampionShape.Rocket:SpawnSpecial(ChampionHazardKind.Rocket,muzzle,heading*13,.35f,3.8f);return true;
                 case ChampionShape.Mine:case ChampionShape.Snare:
                     SpawnSpecial(ChampionHazardKind.Mine,aim,Vector3.zero,Move.range,7.5f);return true;

@@ -155,7 +155,7 @@ namespace TomorinTrial
             if(Time.time>=leechAt){HealRun(AffixStacks(TrialAffix.Leech));leechAt=Time.time+.25f;}
             int fire=AffixStacks(TrialAffix.Burn);if(fire>0 && target.Alive)target.ApplyRunBurn(this,fire*5);
             int frost=AffixStacks(TrialAffix.Frost);if(frost>0 && target.Alive)target.ApplyRunSlow(.18f*frost);
-            bool light=Action==FighterAction.Light && Combo<=3;
+            bool light=Action==FighterAction.Light && GroundLight(Combo);
             int pull=AffixStacks(TrialAffix.Vacuum);
             if(light && pull>0 && Time.time>=vacuumAt)
             {

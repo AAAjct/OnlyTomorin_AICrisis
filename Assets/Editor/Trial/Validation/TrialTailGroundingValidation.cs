@@ -38,7 +38,7 @@ namespace TomorinTrial.Editor
                         float progress=i/100f;rig.Pose(skill,progress,0,0,enraged);samples++;
                         for(int mesh=0;mesh<skins.Length;mesh++)
                         {
-                            skins[mesh].BakeMesh(baked[mesh]);baked[mesh].GetVertices(vertices);
+                            skins[mesh].BakeMesh(baked[mesh],true);baked[mesh].GetVertices(vertices);
                             foreach(var vertex in vertices)
                             {
                                 float height=skins[mesh].transform.TransformPoint(vertex).y;

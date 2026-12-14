@@ -309,7 +309,7 @@ namespace TomorinTrial
             game.Effects.DodgeWake(transform.position,direction,TrialChampionCatalog.Color(Kind));
             Mobility=move;mobilityDirection=direction.normalized;mobilityAge=0;mobilityDuration=duration;mobilitySpeed=speed;queuedMove=followup;mobilityCooldown=Kind==ChampionKind.Penguin?1.5f:.85f;steering=Vector3.zero;
             mobilityGroundY=transform.position.y;
-            fighter.BossBegin(FighterAction.Free,0);game.Effects.Sound("dodge",transform.position,.85f);
+            fighter.BossBegin(FighterAction.Free,0);game.Effects.Sound("bossDash",transform.position,.85f);
         }
         void TickMobility(float dt)
         {
@@ -421,13 +421,12 @@ namespace TomorinTrial
                         direction=(new Vector3(aim.x,projectileAimHeight,aim.z)-(transform.position+Vector3.up*1.15f)).normalized;
                     SpawnHazard(transform.position+Vector3.up*1.15f,Quaternion.AngleAxis(angle,Vector3.up)*direction*(shape==ChampionShape.Snipe?38:20+Phase*2),false);
                 }
-                game.Effects.Burst(transform.position+heading*.7f+Vector3.up*1.2f,TrialChampionCatalog.Color(Kind),8);game.Effects.Sound("hit",transform.position,.7f);return;
+                game.Effects.Burst(transform.position+heading*.7f+Vector3.up*1.2f,TrialChampionCatalog.Color(Kind),8);return;
             }
             if(shape==ChampionShape.Ring){game.Effects.SkillImpact(transform.position,TrialChampionCatalog.Color(Kind));SpawnHazard(transform.position+Vector3.up*.08f,Vector3.zero,true);game.Effects.Sound("heavy",transform.position);return;}
             trace.enabled=true;
             trace.startColor=trace.endColor=TrialChampionCatalog.Color(Kind);
             trace.SetPosition(0,transform.position+Vector3.up);trace.SetPosition(1,(shape==ChampionShape.Leap||shape==ChampionShape.Mark?aim:transform.position+heading*Move.range)+Vector3.up*.9f);
-            game.Effects.Sound("swing",transform.position,Kind==ChampionKind.Penguin?.6f:1.1f);
             float contactBase=transform.position.y,contactTop=contactBase+ContactHeight(shape);
             foreach(var target in Targets)
             {
@@ -579,7 +578,11 @@ namespace TomorinTrial
                 if(Move.shape==ChampionShape.HarborCurrent)game.Effects.Sound("heavy",transform.position,.85f);
                 else SignatureContactArt();
             }
-            if(newEvade)game.Effects.DodgeWake(transform.position,state.mobilityDirection,TrialChampionCatalog.Color(Kind));
+            if(newEvade)
+            {
+                game.Effects.DodgeWake(transform.position,state.mobilityDirection,TrialChampionCatalog.Color(Kind));
+                game.Effects.Sound("bossDash",transform.position,.85f);
+            }
             if(newMove && Attacking && !IsRemnant)game.Effects.Sound("warning",transform.position,Move.Unblockable?.7f:1.15f);
             Mobility=(ChampionMobility)state.mobility;mobilityAge=state.mobilityAge+advance;mobilityDuration=state.mobilityDuration;mobilityDirection=state.mobilityDirection;
             for(int i=0;i<hazards.Length;i++)

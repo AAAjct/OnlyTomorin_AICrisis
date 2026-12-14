@@ -6,8 +6,10 @@ using UnityEngine.Rendering.RendererUtils;
 
 namespace TomorinTrial
 {
+    [DefaultExecutionOrder(100)]
     public sealed class TrialCamera : MonoBehaviour
     {
+        internal TrialBossRig WaterBoss;
         TrialPlayer player;
         const float IdleDistance=3.65f, IdleHeight=1.34f;
         const float FollowTime=.105f;
@@ -39,7 +41,7 @@ namespace TomorinTrial
         TrialFighter framedOpponent;
         float frameUntil,frameStrength;
         public void CombatFrame(TrialFighter opponent,float seconds,float strength,bool close=false)
-        {if(InkMainMenu.ReducedMotion || !opponent)return;framedOpponent=opponent;frameUntil=Time.unscaledTime+Mathf.Min(seconds,.9f);frameStrength=Mathf.Clamp01(strength);closeCombatFrame=close;}
+        {if(InkMainMenu.ReducedMotion || !opponent || !player.Locked || player.LockTarget!=opponent)return;framedOpponent=opponent;frameUntil=Time.unscaledTime+Mathf.Min(seconds,.9f);frameStrength=Mathf.Clamp01(strength);closeCombatFrame=close;}
         public void Pulse(float amount){if(InkMainMenu.ReducedMotion)return;pulse=Mathf.Max(pulse,amount);}
         public bool Frozen { get; set; }
         bool inTown;
@@ -48,6 +50,8 @@ namespace TomorinTrial
         DepthPrimingMode previousPriming;
         const uint LocalPlayerLayer=1u<<6;
         float orbitYaw,orbitPitch;
+        Quaternion waterCorrection=Quaternion.identity;
+        float waterDistanceOffset;
         void OnEnable()
         {
             RenderPipelineManager.beginCameraRendering+=SetReveal;
@@ -174,7 +178,7 @@ namespace TomorinTrial
         public void Snap(bool resetPitch=false)
         {
             if(!player)return;
-            if(resetPitch)pitch=inTown?10:15;
+            if(resetPitch)pitch=inTown && WaterBoss && WaterBoss.isActiveAndEnabled?1:inTown?10:15;
             trackedLock=null;framedOpponent=null;frameUntil=0;lockVelocity=Vector3.zero;yawVelocity=0;closeLock=false;
             yaw=player.transform.eulerAngles.y;
             distanceVelocity=heightVelocity=fovVelocity=0;
@@ -184,7 +188,7 @@ namespace TomorinTrial
             baseFov=60;
             focusHeight=IdleHeight;
             focus=player.transform.position+Vector3.up*focusHeight;
-            Place(1);
+            Place(1,true);
         }
         public void Kick(float strength){if(InkMainMenu.ReducedMotion)return;shake=Mathf.Max(shake,strength);}
         void LateUpdate()
@@ -201,6 +205,7 @@ namespace TomorinTrial
             focusHeight=Mathf.SmoothDamp(focusHeight,height,ref heightVelocity,FollowTime,Mathf.Infinity,dt);
             focus.y+=focusHeight-previousHeight;
             Vector3 desiredFocus=player.transform.position+Vector3.up*focusHeight;
+            if(!player.Locked || framedOpponent!=player.LockTarget)framedOpponent=null;
             if(framedOpponent && Time.unscaledTime<frameUntil)
             {
                 // Brief framing preserves heading; it never takes input away.
@@ -216,6 +221,8 @@ namespace TomorinTrial
                 Vector3 rawOffset=player.LockTarget.transform.position-player.transform.position;
                 // Follow the fight on the ground; an aerial animation must not lift the camera boom.
                 rawOffset.y=Mathf.Clamp(rawOffset.y,-.4f,.6f);
+                if(inTown && player.LockTarget is TrialEnemy diving && diving.Boss && diving.Boss.Diving)
+                    rawOffset.y=0;
                 if(trackedLock!=player.LockTarget)
                 {trackedLock=player.LockTarget;lockOffset=rawOffset;lockVelocity=Vector3.zero;yawVelocity=0;closeLock=false;}
                 lockOffset=Vector3.SmoothDamp(lockOffset,rawOffset,ref lockVelocity,.16f,45,dt);
@@ -236,6 +243,11 @@ namespace TomorinTrial
                 else yawVelocity=0;
                 pitch=Mathf.Lerp(pitch,Mathf.Lerp(27,16,Mathf.InverseLerp(1.8f,7,rawDistance)),1-Mathf.Exp(-6*dt));
                 if(player.LockTarget is TrialEnemy giant && giant.Champion && giant.Champion.IsRemnant)desiredFocus.y+=.85f;
+                if(inTown && player.LockTarget is TrialEnemy fish && fish.Boss && !InkMainMenu.ReducedMotion &&
+                    fish.Boss.Skill is DeepFishSkill.Capsize or DeepFishSkill.Enrage or DeepFishSkill.Breach or DeepFishSkill.BellySlam)
+                    pitch=Mathf.Lerp(pitch,36,1-Mathf.Exp(-9*dt));
+                if(inTown && closeLock && !InkMainMenu.ReducedMotion)
+                    pitch=Mathf.Lerp(pitch,39,1-Mathf.Exp(-10*dt));
                 desiredFocus+=lockOffset*.11f*Mathf.Clamp01(1-delta.magnitude/15);
             }
             else {trackedLock=null;lockVelocity=Vector3.zero;yawVelocity=0;closeLock=false;}
@@ -246,15 +258,19 @@ namespace TomorinTrial
             focus.y=Mathf.Lerp(focus.y,desiredFocus.y,follow);
             Place(dt);
         }
-        void Place(float dt)
+        void Place(float dt,bool snap=false)
         {
-            float response=inTown?1-Mathf.Exp(-90*dt):1;
+            // Look input continues in real time during hit stop.
+            float realDt=Mathf.Max(dt,Time.unscaledDeltaTime);
+            float response=inTown?1-Mathf.Exp(-90*realDt):1;
             orbitYaw=Mathf.LerpAngle(orbitYaw,yaw,response);
             orbitPitch=Mathf.Lerp(orbitPitch,pitch,response);
             Quaternion rotation=Quaternion.Euler(orbitPitch,orbitYaw,0);
             Vector3 boom=rotation*Vector3.back;
             bool bossLocked=player.LockTarget is TrialEnemy enemy && enemy.IsBoss;
             float targetDistance=player.Locked?(bossLocked?7.4f:5.2f):Mathf.Lerp(IdleDistance,4.20f,moveBlend)+.65f*sprintBlend;
+            if(inTown && player.LockTarget is TrialEnemy fish && fish.Boss)
+                targetDistance=fish.Boss.Diving?12:10.8f;
             if(bossLocked && player.LockTarget is TrialEnemy terrace && terrace.Champion && terrace.Champion.TerraceDuel)
                 targetDistance=6.8f;
             if(player.Locked && player.LockTarget is TrialEnemy giant && giant.Champion && giant.Champion.IsRemnant)targetDistance=8.6f;
@@ -267,7 +283,8 @@ namespace TomorinTrial
             pulseFov=Mathf.Lerp(pulseFov,pulse,1-Mathf.Exp(-12*Time.unscaledDeltaTime));
             float age=Time.unscaledTime-recoilStart;
             float recoil=InkMainMenu.ReducedMotion || age>.4f?0:recoilStrength*Mathf.Exp(-age*14)*Mathf.Cos(age*27);
-            view.fieldOfView=baseFov+pulseFov-3.8f*recoil;
+            if(!player.Locked)recoil=0;
+            view.fieldOfView=baseFov+(player.Locked?pulseFov:0)-3.8f*recoil;
             shake=Mathf.MoveTowards(shake,0,dt*1.7f);
             float clash=Mathf.Clamp01((clashUntil-Time.unscaledTime)/.22f);
             // Bound follow lag and combat framing by the space available inside the view.
@@ -277,10 +294,23 @@ namespace TomorinTrial
             float halfFov=view.fieldOfView*.5f*Mathf.Deg2Rad;
             float safeOffset=Mathf.Max(0,distance*Mathf.Sin(halfFov*.88f)-1.05f);
             var aim=center+Vector3.ClampMagnitude(focus-center,safeOffset);
-            Vector3 point=aim+boom*distance+rotation*Vector3.right*(player.Locked?.76f:0);
-            point+=new Vector3(Mathf.Sin(Time.unscaledTime*89),Mathf.Sin(Time.unscaledTime*103),0)*shake*.11f;
-            point+=rotation*new Vector3(Mathf.Sin(Time.unscaledTime*171)*.065f,Mathf.Sin(Time.unscaledTime*137)*.025f,0)*clash*clash;
+            Vector3 point=aim+boom*distance+rotation*Vector3.right*(player.Locked?(inTown?1.22f:.76f):0);
+            if(player.Locked)point+=new Vector3(Mathf.Sin(Time.unscaledTime*89),Mathf.Sin(Time.unscaledTime*103),0)*shake*.11f;
+            if(player.Locked)point+=rotation*new Vector3(Mathf.Sin(Time.unscaledTime*171)*.065f,Mathf.Sin(Time.unscaledTime*137)*.025f,0)*clash*clash;
 
+            point.y=Mathf.Max(point.y,feet.y+.32f);
+            // Blend only the obstruction correction so free look stays responsive.
+            Vector3 arm=point-aim;
+            Vector3 safeArm=WaterBoss && WaterBoss.isActiveAndEnabled
+                ?WaterBoss.KeepCameraOutside(aim,point)-aim:arm;
+            // Free look can shorten the boom, but the boss cannot steer it.
+            var correction=player.Locked?Quaternion.FromToRotation(arm,safeArm):Quaternion.identity;
+            float step=Mathf.Min(realDt,1f/30);
+            float offset=safeArm.magnitude-arm.magnitude;
+            if(!player.Locked)offset=Mathf.Min(0,offset);
+            waterCorrection=snap?correction:Quaternion.RotateTowards(waterCorrection,correction,210*step);
+            waterDistanceOffset=snap?offset:Mathf.MoveTowards(waterDistanceOffset,offset,16*step);
+            point=aim+waterCorrection*arm.normalized*Mathf.Max(1.5f,arm.magnitude+waterDistanceOffset);
             point.y=Mathf.Max(point.y,feet.y+.32f);
             transform.SetPositionAndRotation(point,Quaternion.LookRotation(aim-point));
         }

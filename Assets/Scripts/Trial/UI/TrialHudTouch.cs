@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TomorinTrial
 {
@@ -23,43 +24,58 @@ namespace TomorinTrial
             // drags outside the visible stick. Right-side buttons stay on top.
             var movePad=Panel("Move touch area",holder,Vector2.zero,Vector2.zero,Vector2.zero,Color.clear);
             movePad.anchorMax=new Vector2(.5f,1);movePad.offsetMin=movePad.offsetMax=Vector2.zero;
-            var stick=Panel("Move joystick",movePad,Vector2.zero,new Vector2(90,160),new Vector2(230,230),new Color(.05f,.09f,.10f,.48f));
-            stick.pivot=new Vector2(.5f,.5f);stick.anchoredPosition=new Vector2(205,285);
-            var move=BindTouch(movePad);move.Stick=true;move.StickVisual=stick;
-            var knob=Panel("Thumb",stick,new Vector2(.5f,.5f),Vector2.zero,new Vector2(65,65),new Color(.8f,.68f,.44f,.85f));knob.pivot=new Vector2(.5f,.5f);move.Knob=knob;
-            // Four distinct thumb targets; secondary actions stay outside this cluster.
-            TouchButton(holder,"轻击",new Vector2(-130,135),1,new Vector2(176,176),"LightSlash");
-            if(!TrialPlayer.LightOnly)TouchButton(holder,"重击",new Vector2(-326,125),2,new Vector2(148,148),"HeavySlash");
-            TouchButton(holder,"闪避",new Vector2(-130,337),4,new Vector2(156,156),"Dodge");
-            var guard=TouchButton(holder,"格挡",new Vector2(-326,315),0,new Vector2(148,148),"Parry");guard.Guard=true;
-            TouchButton(holder,"锁定",new Vector2(-130,510),16,new Vector2(136,112),"TargetLock");
-            TouchButton(holder,"跳跃",new Vector2(-326,500),64,new Vector2(136,112),"Jump");
-            var potion=TouchButton(holder,"药瓶",new Vector2(80,164),8,new Vector2(80,112),"MoonDew");
-            ((RectTransform)potion.transform).anchorMin=((RectTransform)potion.transform).anchorMax=Vector2.zero;
+            var atlas=Resources.Load<Texture2D>("Trial/Icons/Touch");
+            RectTransform Disc(string label,RectTransform parent,Vector2 anchor,Vector2 center,float size,int tile)
+            {
+                var image=new GameObject(label,typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
+                image.texture=atlas;
+                image.uvRect=new Rect((tile%4)*.25f,(2-tile/4)/3f,.25f,1f/3);
+                image.raycastTarget=false;
+                var rect=image.rectTransform;
+                rect.SetParent(parent,false);rect.anchorMin=rect.anchorMax=anchor;
+                rect.anchoredPosition=center;rect.sizeDelta=Vector2.one*size;
+                return rect;
+            }
+            var move=BindTouch(movePad);move.Stick=true;
+            move.StickVisual=Disc("Move joystick",movePad,Vector2.zero,new Vector2(205,197),262,8);
+            move.Knob=Disc("Thumb",move.StickVisual,new Vector2(.5f,.5f),Vector2.zero,99,9);
+
+            TrialTouchControl ActionButton(string label,int tile,byte action,float x,float y,float size)
+            {
+                var anchor=x<0?Vector2.right:Vector2.zero;
+                var control=BindTouch(Disc(label,holder,anchor,new Vector2(x,y),size,tile));
+                control.Action=action;
+                return control;
+            }
+            ActionButton("轻击",0,1,-165,183,186);
+            ActionButton("重击",1,2,-206,365,146);
+            ActionButton("闪避",2,4,-346,112,146);
+            ActionButton("格挡",3,0,-360,270,134).Guard=true;
+            ActionButton("跳跃",4,64,-73,342,108);
+            ActionButton("锁定",5,16,-92,486,108);
+            var potion=ActionButton("药瓶",6,8,112,416,118);
             flaskText.rectTransform.SetParent(potion.transform,false);
-            flaskText.rectTransform.anchorMin=flaskText.rectTransform.anchorMax=new Vector2(0,1);
-            flaskText.rectTransform.anchoredPosition=new Vector2(84,-25);flaskText.rectTransform.sizeDelta=new Vector2(28,30);
-            flaskText.fontSize=24;flaskText.color=gold;
-            var pause=TouchButton(touchRoot,"暂停",new Vector2(-100,-80),128,new Vector2(136,88));var r=(RectTransform)pause.transform;r.anchorMin=r.anchorMax=Vector2.one;
-            touchMenu=pause.gameObject;
+            flaskText.rectTransform.anchorMin=flaskText.rectTransform.anchorMax=Vector2.one;
+            flaskText.rectTransform.anchoredPosition=new Vector2(-38,-74);flaskText.rectTransform.sizeDelta=new Vector2(34,34);
+            flaskText.fontSize=24;flaskText.color=ivory;
+            var pause=BindTouch(Disc("暂停",touchRoot,Vector2.one,new Vector2(-73,-69),88,7));
+            pause.Action=128;touchMenu=pause.gameObject;
             skillStrip.SetActive(false);
             potionSlot.gameObject.SetActive(false);
-            stats.transform.SetParent(touchRoot,false);
+            var vitals=(RectTransform)stats.transform;
+            vitals.SetParent(touchRoot,false);
+            vitals.anchorMin=vitals.anchorMax=Vector2.zero;
+            var flask=(RectTransform)potion.transform;
+            vitals.anchoredPosition=flask.anchoredPosition+new Vector2(-flask.rect.width*.5f-79,flask.rect.height*.5f+(game.IsEndless?166:104));
             bossPanel.SetParent(touchRoot,false);
             bossPanel.anchorMin=bossPanel.anchorMax=new Vector2(.5f,1);
             bossPanel.anchoredPosition=new Vector2(-440,-38);
             arenaScore.rectTransform.anchoredPosition=new Vector2(-540,-37);
         }
         TrialTouchControl BindTouch(RectTransform rect)
-        {rect.GetComponent<UnityEngine.UI.Image>().raycastTarget=true;var control=rect.gameObject.AddComponent<TrialTouchControl>();control.Input=game.Input;return control;}
-        TrialTouchControl TouchButton(RectTransform parent,string label,Vector2 point,byte action,Vector2 size,string icon=null)
         {
-            var rect=Panel(label,parent,new Vector2(1,0),point,size,new Color(.035f,.065f,.075f,.78f));
-            rect.pivot=new Vector2(.5f,.5f);
-            Panel("Accent",rect,new Vector2(.5f,1),new Vector2(-24,-2),new Vector2(48,3),action==1?gold:muted);
-            if(icon!=null)Icon("Action icon",rect,icon,new Vector2(.5f,1),new Vector2(-28,-12),new Vector2(56,56));
-            Label("Caption",rect,label,new Vector2(0,1),new Vector2(0,icon==null?0:-size.y+44),new Vector2(size.x,icon==null?size.y:40),28,ivory,TextAnchor.MiddleCenter);
-            var control=BindTouch(rect);control.Action=action;return control;
+            rect.GetComponent<Graphic>().raycastTarget=true;
+            var control=rect.gameObject.AddComponent<TrialTouchControl>();control.Input=game.Input;return control;
         }
         void UpdateTouchControls()
         {
@@ -73,7 +89,7 @@ namespace TomorinTrial
             }
             bool playing=game.Mode==TrialMode.Playing && game.Player.Alive && !game.Player.ChoosingBoon;
             if(touchControls.activeSelf!=playing){touchControls.SetActive(playing);game.Input.ClearTouch();}
-            touchMenu.SetActive(playing);
+            if(touchMenu.activeSelf!=playing)touchMenu.SetActive(playing);
         }
     }
 }

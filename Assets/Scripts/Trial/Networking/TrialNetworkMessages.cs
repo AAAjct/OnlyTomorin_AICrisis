@@ -26,7 +26,7 @@ namespace TomorinTrial
         public float yaw;
         public byte held, pressed, spells;
     }
-    public enum TrialCombatCue : byte { Parry, Block, GuardBreak, Death, Hit, HeavyHit, Kill, PerfectDodge, BlinkSlash, Reversal, Hurt, SkillImpact, Dodge, Heal, ChargeReady, CutThrough, HeavyLand, FinisherHit, CrimsonBlade, MoonBlade, BlueSand, SakuraScatter, SandImpact, ThunderDragon, SpiralSword, ThrustTrace, RisingCut, CrescentCut, EmpoweredStep, SwordLeap, SwordTurn, SwordDescent, SwordLanding, RollFlash, WeaveSigil, MartialStroke, SwordRecall, SwordGuardReturn, SwordFlowHit, MirrorCast, MirrorBreak, ThunderChain, BlackCoffin, MirrorScreenBreak, MirrorPrismCut, PerfectBlock, TerraceParry, TerraceBlock, RunFrostOrbCast, RunFrostOrbImpact }
+    public enum TrialCombatCue : byte { Parry, Block, GuardBreak, Death, Hit, HeavyHit, Kill, PerfectDodge, BlinkSlash, Reversal, Hurt, SkillImpact, Dodge, Heal, ChargeReady, CutThrough, HeavyLand, FinisherHit, CrimsonBlade, MoonBlade, BlueSand, SakuraScatter, SandImpact, ThunderDragon, SpiralSword, ThrustTrace, RisingCut, CrescentCut, EmpoweredStep, SwordLeap, SwordTurn, SwordDescent, SwordLanding, RollFlash, WeaveSigil, MartialStroke, SwordRecall, SwordGuardReturn, SwordFlowHit, MirrorCast, MirrorBreak, ThunderChain, BlackCoffin, MirrorScreenBreak, MirrorPrismCut, PerfectBlock, TerraceParry, TerraceBlock, RunFrostOrbCast, RunFrostOrbImpact, RushLanding }
     // Transient feedback is separate from snapshots: several contacts may occur
     // between snapshots, and each belongs to the player who received the hit.
     public struct TrialCombatEvent : NetworkMessage
@@ -68,7 +68,7 @@ namespace TomorinTrial
         public bool landingSakuraFlow,airVolleyDescending;
         public float comboGrace,weaveGrace,guardComboDelay,orbitSwordTime;
         public Vector3 orbitSwordPosition,swordReturnOrigin;
-        public bool comboHeavy,weaveHeavy;
+        public bool weakHeavy,comboHeavy,weaveHeavy;
         public byte weaveFrom,directionalArt;
         public byte action, combo, flasks;
         public bool guard, awake,dragonLanded,headSevered,spellExecuted;

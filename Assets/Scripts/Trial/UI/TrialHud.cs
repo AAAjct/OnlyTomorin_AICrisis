@@ -26,6 +26,8 @@ namespace TomorinTrial
         int shownRespawn=-1,shownFlasks=-1;
         string shownBossName,shownSkill;
         GameObject titleBrand,footer,stats;
+        CanvasGroup vitalsGroup;
+        float vitalsVisibleUntil,lastHealth,lastStamina;
         float noticeUntil;
         UnityEngine.UI.Image healthBuffer;
         float bufferStart;
@@ -48,6 +50,9 @@ namespace TomorinTrial
             if(!FindAnyObjectByType<EventSystem>())new GameObject("EventSystem",typeof(EventSystem),typeof(InputSystemUIInputModule)).transform.SetParent(transform,false);
 
             stats=Panel("Vitals",root,Vector2.zero,new Vector2(52,174),new Vector2(480,120),Color.clear).gameObject;
+            vitalsGroup=stats.AddComponent<CanvasGroup>();
+            vitalsGroup.alpha=0;
+            vitalsGroup.blocksRaycasts=false;
             var s=stats.GetComponent<RectTransform>();
             playerName=Label("Name",s,"凑企鹅",new Vector2(0,1),new Vector2(106,-12),new Vector2(175,26),16,ivory);
             // The diamond's lower right edge runs from (103,-46) to (52,-97).
@@ -68,7 +73,7 @@ namespace TomorinTrial
             respawnText.gameObject.SetActive(false);
 
             bossPanel=Panel("Boss",root,new Vector2(.5f,1),new Vector2(-440,-38),new Vector2(880,116),Color.clear);
-            bossName=Label("Boss name",bossPanel,"司潮者 · 沧溟",new Vector2(.5f,1),new Vector2(-400,-30),new Vector2(800,35),24,ivory,TextAnchor.MiddleCenter);
+            bossName=Label("Boss name",bossPanel,"大肥鱼",new Vector2(.5f,1),new Vector2(-400,-30),new Vector2(800,35),24,ivory,TextAnchor.MiddleCenter);
             bossSkill=Label("Boss move",bossPanel,"",new Vector2(.5f,1),new Vector2(-330,-66),new Vector2(660,28),18,gold,TextAnchor.MiddleCenter);
             bossSkill.gameObject.SetActive(false);
             bossHealth=CombatBar("Boss vitality",bossPanel,176,-2,528,12,true);
@@ -97,7 +102,7 @@ namespace TomorinTrial
             menuSubtitle=Label("Subtitle",menu,"",new Vector2(0,1),new Vector2(66,-324),new Vector2(540,55),23,ivory);
             menuCaption=Label("Description",menu,"踏水迎战大肥鱼。",new Vector2(0,1),new Vector2(66,-380),new Vector2(530,210),18,muted);
             mainButton=Button("Begin",menu,new Vector2(66,-647),new Vector2(420,61),"踏入雾庭   →",()=>PrimaryAction());mainButtonLabel=mainButton.GetComponentInChildren<UnityEngine.UI.Text>();
-            secondaryButton=Button("Boss challenge or title",menu,new Vector2(66,-722),new Vector2(420,47),"直接挑战司潮者",()=>{if(game.Mode==TrialMode.Title)game.StartBossChallenge();else game.ReturnToTitle();});
+            secondaryButton=Button("Boss challenge or title",menu,new Vector2(66,-722),new Vector2(420,47),"直接挑战大肥鱼",()=>{if(game.Mode==TrialMode.Title)game.StartBossChallenge();else game.ReturnToTitle();});
             roomButton=Button("Return to room",menu,new Vector2(66,-785),new Vector2(420,47),"返回联机房间",()=>TrialNetworkManager.Current.ReturnToRoom());roomButton.gameObject.SetActive(false);
             footer=Label("Menu footer",menu,"Enter / A",new Vector2(0,1),new Vector2(66,-800),new Vector2(550,30),13,muted).gameObject;
             uiModule=FindAnyObjectByType<InputSystemUIInputModule>();
@@ -155,9 +160,9 @@ namespace TomorinTrial
                     bossHealth.fillAmount=boss.Health/boss.MaxHealth;
                     posture.fillAmount=RemainingPosture(boss);
                 }
-                string nextName=boss.Champion?ChampionName(boss):(boss.Boss.Frenzied?"司潮者 · 海啸":boss.PhaseTwo?"司潮者 · 怒汐":"司潮者 · 沧溟")+(game.PartySize>1?$" · {game.PartySize} 人难度":"");
+                string nextName=boss.Champion?ChampionName(boss):"大肥鱼";
                 if(shownBossName!=nextName){shownBossName=nextName;bossName.text=nextName;}
-                string nextSkill=boss.Champion?ChampionSkill(boss):boss.Boss && boss.WindingUp?boss.Boss.SkillName:"";
+                string nextSkill=game.QuayDuel?"":boss.Champion?ChampionSkill(boss):boss.Boss && boss.WindingUp?boss.Boss.SkillName:"";
                 bossSkill.gameObject.SetActive(!boss.Champion && nextSkill.Length>0);
                 if(shownSkill!=nextSkill){shownSkill=nextSkill;bossSkill.text=nextSkill;}
                 bossSkill.color=boss.Unblockable?new Color(1,.29f,.17f):gold;
@@ -165,6 +170,20 @@ namespace TomorinTrial
             dangerText.gameObject.SetActive(false);
             if(dangerText.gameObject.activeSelf)ScreenPosition(dangerText.rectTransform,boss.transform.position+Vector3.up*3.3f);
             TrialFighter target=game.Player.Locked?game.Player.LockTarget:game.NearestOpponent(game.Player,7);
+            var player=game.Player;
+            bool attacking=player.Action==FighterAction.Heavy || player.Action==FighterAction.Light && player.Combo!=TrialPlayer.AirStep;
+            if(attacking || player.Health<lastHealth || player.Stamina<lastStamina)
+                vitalsVisibleUntil=Time.time+1.15f;
+            lastHealth=player.Health;
+            lastStamina=player.Stamina;
+            bool inCombat=target || showBoss || player.Stamina<player.MaxStamina || Time.time<vitalsVisibleUntil;
+            for(int i=0;!inCombat && i<game.Enemies.Count;i++)
+            {
+                var enemy=game.Enemies[i];
+                inCombat=enemy && enemy.isActiveAndEnabled && enemy.Alive && enemy.Awakened;
+            }
+            if(game.Mode==TrialMode.Playing)
+                vitalsGroup.alpha=Mathf.MoveTowards(vitalsGroup.alpha,inCombat?1:0,Time.unscaledDeltaTime/(inCombat?.2f:.45f));
             bool showEnemy=target is TrialEnemy foe && !foe.IsBoss && target.Alive && game.Mode==TrialMode.Playing;
             enemyPanel.gameObject.SetActive(showEnemy);
             lockMarker.gameObject.SetActive(game.Player.Locked && game.Mode==TrialMode.Playing);
@@ -246,7 +265,7 @@ namespace TomorinTrial
             stats.SetActive(game.Mode==TrialMode.Playing);arenaScore.gameObject.SetActive(game.IsArena && game.Mode==TrialMode.Playing);
             if(paused)return;
             secondaryButton.gameObject.SetActive(game.Mode==TrialMode.Title || game.Mode==TrialMode.Dead || game.Mode==TrialMode.Victory);
-            secondaryButton.GetComponentInChildren<UnityEngine.UI.Text>().text=game.Mode==TrialMode.Title?(game.IsChampionStage?"直接挑战 Boss   →":"直接挑战司潮者   →"):game.Mode==TrialMode.Dead?"退出到主菜单":"返回标题";
+            secondaryButton.GetComponentInChildren<UnityEngine.UI.Text>().text=game.Mode==TrialMode.Title?(game.IsChampionStage?"直接挑战 Boss   →":"直接挑战大肥鱼   →"):game.Mode==TrialMode.Dead?"退出到主菜单":"返回标题";
             footer.SetActive(game.Mode==TrialMode.Title);
             bool room=TrialNetworkManager.SessionActive && game.Mode==TrialMode.Victory;
             roomButton.gameObject.SetActive(room);

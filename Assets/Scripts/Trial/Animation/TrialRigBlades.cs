@@ -65,19 +65,52 @@ namespace TomorinTrial
         TrialEffects scenery;
         Transform contactBlade;
         Vector3 previousGrip,previousTip;
-        bool struckSurface;
+        bool struckSurface,checkedFront;
         readonly RaycastHit[] surfaceHits=new RaycastHit[12];
+
+        Vector3 lastWaterPosition;
+        float stepDistance,nextBladeSpray;
+        bool leftStep;
+
+        void WaterSteps()
+        {
+            var point=player.transform.position;
+            var travel=Vector3.ProjectOnPlane(point-lastWaterPosition,Vector3.up);
+            lastWaterPosition=point;
+            float distance=travel.magnitude;
+            if(!player.Alive || distance>1.5f || !scenery.OverWater(point) || !scenery.NearSurface(point,.2f))
+            {stepDistance=0;return;}
+            bool dodge=player.Action==FighterAction.Dodge;
+            stepDistance+=distance;
+            float spacing=dodge?.55f:Mathf.Lerp(.85f,1.38f,Mathf.Clamp01(player.MoveBlend));
+            if(stepDistance<spacing || distance<.001f)return;
+            stepDistance%=spacing;
+            leftStep=!leftStep;
+            var foot=leftStep?leftFoot:rightFoot;
+            if(foot && !dodge)point=foot.position;
+            float speed=Mathf.Clamp01(distance/Mathf.Max(.001f,Time.deltaTime*7));
+            scenery.SurfaceSplash(point,-travel.normalized*(.35f+speed*1.35f),dodge?.53f:.18f+speed*.18f,dodge?11:4+(int)(speed*5));
+        }
+
+        bool ForwardLight=>player.Action==FighterAction.Light && TrialPlayer.GroundLight(player.Combo);
+
+        bool StrikeScenery(RaycastHit hit,Vector3 travel,bool ember)
+        {
+            if(ForwardLight && hit.normal.y>.5f)return false;
+            return scenery.StrikeSurface(hit,travel,ember);
+        }
 
         void ContactScenery(bool changed)
         {
-            if(changed)contactBlade=null;
-            var blade=cuttingBlade;
-            if(!blade && player.AttackActive && !TrialPlayer.IsBodyStrike(player.Combo))
-                blade=player.Combo is TrialPlayer.GatheredPierce or TrialPlayer.CrossDraw or TrialPlayer.EmberReturn?offhandWeapon:weapon;
-            if(!blade || !blade.gameObject.activeInHierarchy || sheathProgress>.22f || player.Action==FighterAction.Dodge)
-            {contactBlade=null;return;}
             if(!scenery)scenery=GetComponentInParent<TrialEffects>();
             if(!scenery)return;
+            WaterSteps();
+            if(changed){contactBlade=null;checkedFront=false;nextBladeSpray=0;}
+            var blade=cuttingBlade;
+            if(!blade && player.AttackActive && !TrialPlayer.IsBodyStrike(player.Combo))
+                blade=offhandWeapon && player.Combo is (TrialPlayer.GatheredPierce or TrialPlayer.CrossDraw or TrialPlayer.EmberReturn)?offhandWeapon:weapon;
+            if(!blade || !blade.gameObject.activeInHierarchy || sheathProgress>.22f || player.Action==FighterAction.Dodge)
+            {contactBlade=null;return;}
             Vector3 grip=blade.position+blade.up*.14f,tip=blade.position+blade.up*.99f;
             if(contactBlade!=blade)
             {
@@ -85,6 +118,22 @@ namespace TomorinTrial
                 contactBlade=blade;struckSurface=false;
             }
             var travel=tip-previousTip;
+            if(!checkedFront && player.AttackActive && scenery.NearSurface(player.transform.position,.25f) && scenery.OverWater(player.transform.position))
+            {
+                var across=player.transform.right;
+                float lateral=Vector3.Dot(travel,across);
+                if(Mathf.Abs(lateral)<.01f?blade!=offhandWeapon:lateral<0)across=-across;
+                scenery.SwordWake(player.transform.position,player.transform.forward,across,player.Action==FighterAction.Heavy);
+                nextBladeSpray=Time.time+.14f;
+            }
+            else if(Time.time>=nextBladeSpray && scenery.OverWater(tip) && scenery.NearSurface(tip,.38f))
+            {
+                var sweep=Vector3.ProjectOnPlane(travel,Vector3.up);
+                if(sweep.sqrMagnitude<.001f)sweep=Vector3.Cross(Vector3.up,transform.forward)*(blade==offhandWeapon?1:-1);
+                bool heavy=player.Action==FighterAction.Heavy;
+                scenery.SurfaceSplash(tip,sweep.normalized*(heavy?5.2f:3.8f),heavy?.94f:.68f,heavy?28:18);
+                nextBladeSpray=Time.time+.066f;
+            }
             int steps=Mathf.Clamp(Mathf.CeilToInt(travel.magnitude/.14f),1,10);
             for(int i=1;i<=steps;i++)
             {
@@ -95,12 +144,23 @@ namespace TomorinTrial
                 if(struckSurface)continue;
                 // At point-blank range the entire animated grip may already be behind the surface.
                 var chest=transform.position+Vector3.up;
-                if(Physics.Linecast(chest,from,out var near,1,QueryTriggerInteraction.Ignore) && scenery.StrikeSurface(near,travel))
+                if(Physics.Linecast(chest,from,out var near,1,QueryTriggerInteraction.Ignore) && StrikeScenery(near,travel,blade==offhandWeapon))
                 {struckSurface=true;continue;}
                 int n=Physics.SphereCastNonAlloc(from,.055f,(to-from).normalized,surfaceHits,Vector3.Distance(from,to),1,QueryTriggerInteraction.Ignore);
                 for(int j=0;j<n;j++)
-                    if(surfaceHits[j].distance>0 && scenery.StrikeSurface(surfaceHits[j],travel))
+                    if(surfaceHits[j].distance>0 && StrikeScenery(surfaceHits[j],travel,blade==offhandWeapon))
                     {struckSurface=true;break;}
+            }
+            if(!checkedFront && player.AttackActive)
+            {
+                checkedFront=true;
+                var chest=player.transform.position+Vector3.up;
+                var forward=player.transform.forward;
+                var across=player.transform.right*(blade==offhandWeapon?1:-1);
+                scenery.BreakMarket(chest,chest+forward*1.68f,across,frontCut:true);
+                if(!struckSurface && Physics.CapsuleCast(chest-Vector3.up*(ForwardLight?.32f:.85f),chest+Vector3.up*(ForwardLight?.45f:1.05f),
+                    .1f,forward,out var hit,1.58f,1,QueryTriggerInteraction.Ignore))
+                    struckSurface=StrikeScenery(hit,across,blade==offhandWeapon);
             }
             previousGrip=grip;previousTip=tip;
         }
@@ -114,12 +174,12 @@ namespace TomorinTrial
         {
             bool pair=move is TrialPlayer.DoubleFang or TrialPlayer.ParryMirror;
             bool second=pair && p>=.415f;
-            bool left=pair?!second:move is 18 or TrialPlayer.CrossDraw or TrialPlayer.FlowingSweep or TrialPlayer.GatheredPierce;
+            bool left=offhandWeapon && (pair?!second:move is 18 or TrialPlayer.CrossDraw or TrialPlayer.FlowingSweep or TrialPlayer.GatheredPierce);
             bool low=move==TrialPlayer.LowReap;
             bool thrust=move is TrialPlayer.ThreadPierce or TrialPlayer.GatheredPierce;
             bool rising=move is 18 or TrialPlayer.CrossDraw || pair && !second;
             float side=left?-1:1;
-            float beat=pair?(second?.59f:.24f):heavy?.33f:TrialPlayer.IsAdvancingCut(move)?.30f:.22f;
+            float beat=move==TrialPlayer.ChaseRoll?.49f:move==TrialPlayer.MountainBreak?.45f:pair?(second?.59f:.24f):heavy?.33f:TrialPlayer.IsAdvancingCut(move)?.30f:.22f;
             float start=pair?(second?.415f:0):0;
             float end=pair && !second?.415f:1;
             float wind=Ease(start,beat-(pair?.095f:.13f),p);
@@ -130,11 +190,12 @@ namespace TomorinTrial
             float turn=Ease(beat-half-.045f,beat+half-.012f,p);
             float drive=Mathf.Sin(swing*Mathf.PI);
             float dip=low?.16f:heavy?.085f:.046f;
-            float slope=rising?-.32f:low?.025f:move==19?.43f:heavy?.36f:.21f;
+            float slope=move is 16 or TrialPlayer.FlowingSweep?0:rising?-.32f:low?.025f:move==19?.43f:heavy?.36f:.21f;
             float height=low?.65f:.93f;
             float yaw=thrust?0:Mathf.Lerp(78,-63,swing);
             float pitch=thrust?89:90-slope*145*(1-2*swing);
-            if(move==19){yaw*=.37f;pitch=Mathf.Lerp(6,134,swing);}
+            if(move is 16 or TrialPlayer.FlowingSweep){pitch=90;yaw=move==16?-yaw:yaw;}
+            if(move is 19 or TrialPlayer.MountainBreak){yaw*=.37f;pitch=Mathf.Lerp(6,134,swing);}
             if(move==TrialPlayer.RetreatDraw || move==15)yaw=-yaw;
 
             Vector3 ready=new Vector3(side*.43f,.80f,.32f);
@@ -148,6 +209,20 @@ namespace TomorinTrial
             var other=Quaternion.Euler(105-weight*24,-side*(27+48*weight),0);
             hand=left?support:active;offhand=left?active:support;
             ice=left?other:rotation;ember=left?rotation:other;
+            if(move is 19 or TrialPlayer.MountainBreak or 15)
+            {
+                bool mountain=move==TrialPlayer.MountainBreak;
+                float spread=mountain?Mathf.Lerp(-.10f,.39f,swing):move==15?Mathf.Lerp(.38f,-.08f,swing):.21f;
+                if(mountain)
+                {
+                    pitch=Mathf.Lerp(45,143,swing);
+                    yaw=Mathf.Lerp(-56,42,swing);
+                }
+                hand=Vector3.Lerp(ready,new Vector3(spread,Mathf.Lerp(mountain?1.24f:move==15?1.15f:1.48f,mountain?.42f:.58f,swing),.38f+.37f*drive),weight);
+                offhand=new Vector3(-hand.x,hand.y-.075f,hand.z-.06f);
+                ice=Quaternion.Slerp(Quaternion.Euler(112,12,0),Quaternion.Euler(pitch,move==15 || mountain?yaw:14,0),weight);
+                ember=Quaternion.Slerp(Quaternion.Euler(121,-18,0),Quaternion.Euler(pitch,move==15 || mountain?-yaw:-14,0),weight);
+            }
             if(!thrust && p>=beat-half && p<=beat+half*.9f)cuttingBlade=left?offhandWeapon:weapon;
 
             float plant=Ease(start,beat,p)*(1-Ease(beat+.06f,end,p));
@@ -157,23 +232,28 @@ namespace TomorinTrial
             twist=side*Mathf.Lerp(30,-39,turn)*weight;
             bank=side*(low?9:5)*(1-2*turn)*weight;
             lean=4+(low?19:heavy?13:9)*plant;
+            if(move==TrialPlayer.MountainBreak)
+            {
+                lean+=17*plant;
+                dip=.19f;
+                twist*=.35f;
+            }
             model.localPosition+=new Vector3(side*.056f*(1-2*turn)*weight,-dip*plant,
                 (move==TrialPlayer.RetreatDraw?-.08f:.08f)*plant);
         }
 
-        const int CutSegments=32;
-        readonly Vector3[] cutSpokes=new Vector3[CutSegments+2];
-        readonly Vector2[] cutLimits=new Vector2[CutSegments+2];
         Mesh cutMesh;
         Material cutMaterial;
         MeshRenderer cutRenderer;
-        float cutTime,cutStart,cutProgress;
+        float cutTime,cutStart,cutProgress,contactSweep;
 
         void CreateCut()
         {
             var ribbon=new GameObject("冰霜刀 · 猩红月牙");
             ribbon.transform.SetParent(transform,false);
             cutMesh=new Mesh{name="Blade sweep"};
+            const int CutSegments=32;
+            var cutSpokes=new Vector3[CutSegments+2];
             var triangles=new int[CutSegments*3];
             for(int i=0;i<=CutSegments;i++)
             {
@@ -193,6 +273,30 @@ namespace TomorinTrial
             cutRenderer.enabled=false;
         }
 
+        float SweepAt(float angle)
+        {
+            float t=.5f+(lastCut==offhandWeapon?angle:-angle)/(.89f*Mathf.PI);
+            return Mathf.Clamp01((t+.125f)/1.19f);
+        }
+
+        internal bool MarkBossContact(Vector3 target,ref Vector3 point)
+        {
+            if(!cutRenderer || !cutRenderer.enabled || player.Action==FighterAction.Heavy && player.WeakHeavy ||
+                renderedAction!=player.Action ||
+                renderedCombo!=player.Combo || player.ActionTime<renderedTime)return false;
+            var ribbon=cutRenderer.transform;
+            var local=ribbon.InverseTransformPoint(target);
+            // Stay inside the tapered ends of the visible crescent.
+            float angle=Mathf.Clamp(Mathf.Atan2(local.x,local.y),-1.12f,1.12f);
+            var radial=new Vector3(Mathf.Sin(angle),Mathf.Cos(angle),0);
+            point=ribbon.TransformPoint(radial*1.62f);
+            cutMaterial.SetFloat("_ContactX",radial.x*1.62f);
+            // Reach the shader's leading glint before hit stop freezes the pose.
+            contactSweep=Mathf.Max(cutProgress,SweepAt(angle));
+            cutMaterial.SetFloat("_Sweep",contactSweep);
+            return true;
+        }
+
         void UpdateCut(bool changed,float now)
         {
             if(changed || sheathProgress>.22f)lastCut=null;
@@ -202,49 +306,45 @@ namespace TomorinTrial
                 {
                     lastCut=cuttingBlade;
                     cutStart=now;
-                    cutProgress=0;
+                    cutProgress=contactSweep=0;
                     bool ember=lastCut==offhandWeapon;
                     if(scenery)scenery.StirLeaves(transform,ember);
-                    float tilt=player.Combo switch
+                    float tilt=ForwardLight?player.Combo switch
                     {
-                        0=>26,TrialPlayer.CrossDraw=>24,TrialPlayer.LowReap=>-3,TrialPlayer.EmberReturn=>-22,_=>ember?17:-17
-                    };
+                        0=>30,TrialPlayer.CrossDraw=>37,TrialPlayer.EmberReturn=>-34,
+                        // The right blade opens from the left on both return cuts.
+                        TrialPlayer.TwinFinish=>138,16=>180,_=>0
+                    }:player.Combo==0?26:ember?17:-17;
                     // Anchor the arc to the swing plane, independent of wrist rotation.
-                    cutRenderer.transform.localPosition=Vector3.up*(player.Combo==TrialPlayer.LowReap?.68f:.98f);
+                    float height=ForwardLight?(player.Combo==TrialPlayer.LowReap?.54f:1.06f):.98f;
+                    cutRenderer.transform.localPosition=Vector3.up*height;
                     cutRenderer.transform.localRotation=Quaternion.Euler(0,0,tilt)*Quaternion.Euler(90,0,0);
                     cutMaterial.SetFloat("_Ember",ember?1:0);
+                    cutMaterial.SetFloat("_ContactX",4);
                 }
                 cutTime=now;
             }
             float fade=1-Ease(0,.13f,now-cutTime);
             cutRenderer.enabled=lastCut && fade>0 && lastCut.gameObject.activeInHierarchy;
             if(!cutRenderer.enabled){lastCut=null;return;}
-            float sweep=Ease(0,.135f,now-cutStart);
-            cutMaterial.SetFloat("_Sweep",sweep);
-            cutMaterial.SetFloat("_Fade",fade);
-            // Limit the visible arc along each spoke, including during its fade-out.
             var ribbon=cutRenderer.transform;
-            cutLimits[0]=Vector2.zero;
-            for(int i=1;i<cutSpokes.Length;i++)
+            float sweep=Ease(0,.135f,now-cutStart);
+            if(ForwardLight)
             {
-                var spoke=ribbon.TransformVector(cutSpokes[i]);
-                float length=spoke.magnitude;
-                float limit=length;
-                if(Physics.Raycast(ribbon.position,spoke,out var hit,length,1,QueryTriggerInteraction.Ignore))
-                {
-                    float facing=Mathf.Max(.3f,-Vector3.Dot(hit.normal,spoke/length));
-                    limit=Mathf.Max(.04f,hit.distance-.105f/facing);
-                    // Catch the advancing arc even when a fast animation skips the contact pose.
-                    if(!struckSurface && scenery && hit.distance<=1.68f && i==1+CutSegments/2 && cutProgress<.5f && sweep>=.5f)
-                        struckSurface=scenery.StrikeSurface(hit,ribbon.right*(lastCut==offhandWeapon?1:-1));
-                }
-                cutLimits[i]=new Vector2(length/limit,0);
+                // Follow the tip through hit stop and hold the trail during recovery.
+                var tip=ribbon.InverseTransformPoint(lastCut.position+lastCut.up*.99f);
+                float angle=Mathf.Atan2(tip.x,tip.y);
+                sweep=cuttingBlade?Mathf.Max(cutProgress,SweepAt(angle)):cutProgress;
             }
-            cutMesh.uv=cutLimits;
+            cutMaterial.SetFloat("_Sweep",Mathf.Max(sweep,contactSweep));
+            cutMaterial.SetFloat("_Fade",fade*(player.Action==FighterAction.Heavy?(player.WeakHeavy?0:1.6f):1));
             if(scenery && sweep>cutProgress)
             {
-                // Sample only the advancing edge of RelicCut, in the ribbon's tilted plane.
                 float sign=lastCut==offhandWeapon?-1:1;
+                // Contact only determines the burst, never the shape or visibility of the crescent.
+                if(!struckSurface && cutProgress<.5f && sweep>=.5f &&
+                    Physics.Raycast(ribbon.position,ribbon.up,out var hit,1.68f,1,QueryTriggerInteraction.Ignore))
+                    struckSurface=StrikeScenery(hit,-sign*ribbon.right,lastCut==offhandWeapon);
                 int steps=Mathf.CeilToInt((sweep-cutProgress)*80);
                 for(int i=1;i<=steps;i++)
                 {
@@ -256,12 +356,13 @@ namespace TomorinTrial
                     scenery.BreakMarket(ribbon.TransformPoint(radial*(1.68f-width)),
                         ribbon.TransformPoint(radial*1.68f),ribbon.TransformDirection(tangent));
                 }
-                cutProgress=sweep;
             }
+            cutProgress=sweep;
         }
 
         void OnDestroy()
         {
+            if(hatMesh)Destroy(hatMesh);
             if(cutMesh)Destroy(cutMesh);
             if(cutMaterial)Destroy(cutMaterial);
         }

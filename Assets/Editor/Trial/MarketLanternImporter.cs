@@ -291,6 +291,14 @@ namespace TomorinTrial
                 // Rainwash and Foliage derive their lighting without tangent data.
                 part.sharedMesh.tangents=null;
                 SetOcclusionAnchors(part.sharedMesh);
+                // The four boats and their cargo share material batches with the timber pier.
+                if(part.name.StartsWith("Quay") && part.name!="Quay_Stone")
+                {
+                    var mesh=part.sharedMesh;
+                    var centers=new List<Vector3>();
+                    mesh.GetUVs(2,centers);
+                    mesh.triangles=mesh.triangles.Where(i=>Mathf.Abs(centers[i].y)>=1.736f).ToArray();
+                }
                 if(part.name=="Litter_Leaf")
                 {
                     var bounds=part.sharedMesh.bounds;

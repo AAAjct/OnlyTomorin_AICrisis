@@ -71,15 +71,14 @@ namespace TomorinTrial.Editor
                 Until();while(Waiting(UnityEngine.Object.FindAnyObjectByType<TrialGame>()?.Ready==true && peerReady))yield return .03f;
                 game=UnityEngine.Object.FindAnyObjectByType<TrialGame>();Send(world);yield return .15f;
                 Check(network.LocalId==1 && !NetworkServer.active,"The Unity game is a real receiving client with assigned ID 1");
-                var bearing=(Image)typeof(TrialHud).GetField("damageBearing",Private).GetValue(game.Hud);
                 var veil=(Image)typeof(TrialHud).GetField("damageVeil",Private).GetValue(game.Hud);
                 game.Hud.Notify("CLIENT_UNCHANGED",10);ResetShake(game);
                 Send(new TrialCombatEvent{player=0,cue=TrialCombatCue.Hurt,position=game.Player.transform.position,forward=Vector3.left});yield return .08f;
-                Check(bearing.color.a==0 && Shake(game)==0 && Notice(game)=="CLIENT_UNCHANGED","An observer's hurt event does not activate the receiving client's damage UI");
+                Check(veil.color.a==0 && Shake(game)==0 && Notice(game)=="CLIENT_UNCHANGED","An observer's hurt event does not activate the receiving client's damage UI");
                 Send(new TrialCombatEvent{player=1,cue=TrialCombatCue.Hurt,position=game.Player.transform.position,forward=Vector3.left});
                 for(int i=0;i<world.players.Length;i++)if(world.players[i].id==1){var actor=world.players[i];actor.health-=30;world.players[i]=actor;}
                 Send(world);yield return .1f;
-                Check(bearing.color.a>0 && bearing.rectTransform.anchoredPosition.magnitude>100 && veil.color.a>.1f,"Owning receiving client shows directional hurt and screen-edge health-loss feedback");
+                Check(!veil.transform.parent.Find("Damage · source direction") && veil.color.a>.1f,"Owning client shows only screen-edge health-loss feedback");
                 Send(impact);yield return .08f;
                 Check(game.Effects.GetComponentsInChildren<MeshRenderer>().Any(r=>r.name=="Breaking water crown" && r.gameObject.activeInHierarchy),"Receiving client renders the host's shared pooled skill detonation");
                 Check(runtimeErrors==0,"Host, independent peer, receiving client and transitions produce no runtime errors");

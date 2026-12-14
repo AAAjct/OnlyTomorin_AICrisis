@@ -109,7 +109,7 @@ namespace TomorinTrial
                         for(int i=0;i<3;i++){var offer=i==0?p.OfferA:i==1?p.OfferB:p.OfferC;boonLabels[i].text=TrialRunBoons.Name(offer)+"\n<size=17>"+TrialRunBoons.Description(offer)+"</size>";}
                         var lastEnemy=game.Enemies.Count>0?game.Enemies[game.Enemies.Count-1]:null;
                         var fish=lastEnemy?lastEnemy.Boss:null;
-                        boonDescription.text=game.IsChampionStage?TrialChampionCatalog.Lesson(game.Level):fish?"司潮者　"+TrialRunBoons.BossName(fish.Boon):"";
+                        boonDescription.text=game.IsChampionStage?TrialChampionCatalog.Lesson(game.Level):fish?"大肥鱼　"+TrialRunBoons.BossName(fish.Boon):"";
                     }
                 }
             }

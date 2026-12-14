@@ -25,7 +25,18 @@ namespace TomorinTrial
         protected void ClearCombatHold(){combatFreezeUntil=0;}
         public bool Alive => Health > 0;
         public float Progress => ActionDuration > 0 ? Mathf.Clamp01(ActionTime / ActionDuration) : 0;
-        public bool AttackActive => (!(this is TrialPlayer) || TrialPlayer.HasSwordContact(Combo)) && (Action == FighterAction.Light || Action == FighterAction.Heavy || (this is TrialPlayer && Action==FighterAction.Dodge && Combo==7)) && Progress >= (this is TrialPlayer && Action==FighterAction.Light?(TrialPlayer.IsAdvancingCut(Combo)?.30f:.22f):.33f) && Progress <= (this is TrialPlayer && Action==FighterAction.Light?.54f:.63f);
+        public bool AttackActive
+        {
+            get
+            {
+                if(this is not TrialPlayer)return Action is FighterAction.Light or FighterAction.Heavy && Progress>=.33f && Progress<=.63f;
+                if(!TrialPlayer.HasSwordContact(Combo))return false;
+                if(Action==FighterAction.Light)return Progress>=(TrialPlayer.IsAdvancingCut(Combo)?.30f:.22f) && Progress<=.54f;
+                if(Action!=FighterAction.Heavy && !(Action==FighterAction.Dodge && Combo==7))return false;
+                float start=Combo switch {TrialPlayer.ChaseRoll=>.47f,TrialPlayer.MountainBreak=>.44f,_=>.33f};
+                return Progress>=start && Progress<=.63f;
+            }
+        }
         public bool Invulnerable
         {
             get
@@ -77,6 +88,8 @@ namespace TomorinTrial
             set
             {
                 body=value;
+                // Keep the player silhouette protected while blade arcs pass over bosses.
+                if(this is TrialEnemy enemy && enemy.IsBoss)return;
                 foreach(var r in body)
                     if(r is SkinnedMeshRenderer or MeshRenderer)r.renderingLayerMask|=ActorLayer;
             }
@@ -238,7 +251,7 @@ namespace TomorinTrial
             Health = Mathf.Max(0,Health-damage);
             if (Health <= 0) { MoveBlend=0;Begin(FighterAction.Dead, 1.4f); motor.enabled = false; }
             if(spellExecution)return;
-            hitFlash = .16f;
+            if(!(this is TrialEnemy fish && fish.Boss))hitFlash = .16f;
             game.Effects.Burst(transform.position + Vector3.up * 1.05f, new Color(1,.65f,.23f), 18);
             game.Effects.Sound(Health <= 0 ? "death" : "hit", transform.position);
             if(!TrialNetworkManager.SessionActive || this==game.Player || attacker==game.Player)game.CameraRig.Kick(.13f);

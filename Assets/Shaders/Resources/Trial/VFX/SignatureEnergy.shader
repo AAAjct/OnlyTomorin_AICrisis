@@ -1,11 +1,18 @@
 Shader "Tomorin/Signature Silk Light"
 {
-    Properties { _BaseColor("Tint",Color)=(1,1,1,1) _BaseMap("Detail",2D)="white"{} }
+    Properties
+    {
+        [HideInInspector] _DepthTest("Depth",Float)=4
+        [HideInInspector] _StencilTest("Stencil",Float)=8
+        _BaseColor("Tint",Color)=(1,1,1,1) _BaseMap("Detail",2D)="white"{}
+    }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" }
         Pass
         {
+            Stencil { Ref 8 ReadMask 8 Comp [_StencilTest] }
+            ZTest [_DepthTest]
             Blend SrcAlpha One
             ZWrite Off
             Cull Off

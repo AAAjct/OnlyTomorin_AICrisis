@@ -22,35 +22,43 @@ namespace TomorinTrial
         static readonly DanceKey Ready=new(new(.398f,.682f,.305f),new(112,12),new(-.416f,.607f,.196f),new(121,-18),new(4,-6,0),0,0,0);
         static readonly DanceKey[] Opening={
             Ready,
-            new(new(.51f,1.12f,.08f),new(49,78),new(-.39f,.71f,.18f),new(116,-29),new(6,11,-4),9,6,.025f),
-            new(new(.55f,1.26f,.36f),new(61,62),new(-.46f,.78f,.19f),new(110,-42),new(7,8,-5),3,-8,.035f),
-            new(new(.22f,1.02f,.72f),new(88,0),new(-.49f,.78f,.13f),new(104,-53),new(12,-14,4),-13,-26,.057f),
-            new(new(.02f,.76f,.55f),new(113,-62),new(-.46f,.82f,.14f),new(108,-56),new(14,-17,7),-18,-25,.063f),
-            new(new(.16f,.72f,.49f),new(124,-46),new(-.42f,.88f,.12f),new(102,-60),new(10,-11,5),-15,-19,.048f)
+            new(new(.54f,1.39f,.19f),new(34,64),new(-.39f,.74f,.23f),new(114,-35),new(5,24,-9),18,12,.04f),
+            new(new(.56f,1.35f,.38f),new(50,51),new(-.53f,.82f,.12f),new(105,-62),new(9,13,-5),6,-11,.06f),
+            new(new(.21f,1.11f,.81f),new(87,0),new(-.54f,.91f,.07f),new(97,-78),new(18,-16,5),-19,-33,.11f),
+            new(new(-.06f,.81f,.64f),new(118,-61),new(-.50f,.88f,.11f),new(94,-73),new(22,-28,11),-26,-32,.15f),
+            new(new(.12f,.76f,.54f),new(116,-52),new(-.45f,.74f,.24f),new(118,-60),new(17,-17,7),-19,-25,.11f)
         };
         static readonly DanceKey[] Rising={
             Opening[^1],
-            new(new(.36f,.81f,.32f),new(108,20),new(-.5f,.65f,.18f),new(118,-76),new(12,-14,6),-17,-14,.094f),
-            new(new(.49f,.92f,.15f),new(93,58),new(-.51f,.71f,.43f),new(111,-54),new(14,-8,5),-6,4,.117f),
-            new(new(.53f,.93f,.1f),new(94,72),new(-.16f,.98f,.79f),new(90,0),new(12,15,-4),15,30,.076f),
-            new(new(.5f,.76f,.15f),new(108,69),new(.06f,1.2f,.58f),new(67,58),new(6,22,-8),22,28,.026f),
-            new(new(.49f,.67f,.18f),new(107,74),new(.01f,1.21f,.45f),new(64,66),new(5,16,-6),18,22,.019f)
+            new(new(.35f,.87f,.25f),new(105,20),new(-.53f,.69f,.26f),new(129,-52),new(19,-26,9),-21,-22,.14f),
+            new(new(.5f,.84f,.13f),new(115,55),new(-.49f,.75f,.51f),new(122,-44),new(15,-16,6),-7,9,.13f),
+            new(new(.56f,.86f,.09f),new(103,78),new(-.17f,1.08f,.84f),new(86,0),new(7,20,-6),22,35,.05f),
+            new(new(.54f,.76f,.16f),new(103,75),new(.10f,1.41f,.56f),new(44,51),new(-4,31,-10),27,28,.01f),
+            new(new(.50f,.71f,.19f),new(101,69),new(-.04f,1.49f,.45f),new(31,52),new(2,25,-6),21,20,.02f)
         };
         static readonly DanceKey[] Sweep={
             Rising[^1],
-            new(new(.54f,.7f,.17f),new(99,83),new(-.27f,1.16f,.38f),new(72,-12),new(13,17,-7),19,14,.09f),
-            new(new(.54f,.69f,.42f),new(95,61),new(-.47f,1.09f,.2f),new(70,-57),new(19,9,-5),4,-7,.14f),
-            new(new(.15f,.73f,.78f),new(94,0),new(-.55f,1.08f,.13f),new(68,-72),new(21,-14,3),-16,-30,.16f),
-            new(new(-.04f,.75f,.54f),new(91,-65),new(-.53f,1.1f,.16f),new(64,-79),new(18,-22,7),-23,-29,.12f),
-            new(new(.14f,.76f,.48f),new(95,-51),new(-.5f,1.17f,.18f),new(61,-74),new(12,-16,5),-18,-21,.068f)
+            new(new(.54f,.76f,.05f),new(97,91),new(-.23f,1.32f,.38f),new(42,-11),new(8,32,-11),29,26,.06f),
+            new(new(.6f,.74f,.38f),new(93,65),new(-.49f,1.17f,.13f),new(62,-51),new(24,19,-5),9,9,.19f),
+            new(new(.22f,.76f,.78f),new(90,0),new(-.53f,1.12f,.07f),new(73,-81),new(29,-22,4),-26,-29,.24f),
+            new(new(-.13f,.74f,.54f),new(89,-82),new(-.52f,.98f,.09f),new(91,-94),new(23,-39,8),-39,-36,.18f),
+            new(new(.05f,1.05f,.42f),new(66,-61),new(-.45f,.78f,.15f),new(106,-81),new(13,-24,5),-27,-24,.08f)
         };
-        static readonly DanceKey[] EmberFinish={
+        static readonly DanceKey[] Slide={
             Sweep[^1],
-            new(new(.4f,.77f,.33f),new(112,28),new(-.55f,1.26f,.14f),new(53,-81),new(7,-19,7),-21,-19,.04f),
-            new(new(.51f,.74f,.19f),new(114,56),new(-.56f,1.22f,.44f),new(64,-61),new(9,-11,4),-7,-6,.05f),
-            new(new(.53f,.78f,.1f),new(108,73),new(-.15f,1.01f,.81f),new(89,0),new(16,16,-5),17,31,.095f),
-            new(new(.46f,.85f,.1f),new(98,76),new(.08f,.8f,.6f),new(111,66),new(17,23,-8),26,32,.12f),
-            new(new(.44f,.86f,.15f),new(102,63),new(.02f,.73f,.49f),new(117,75),new(12,18,-6),21,23,.079f)
+            new(new(.29f,1.18f,.35f),new(47,14),new(-.50f,1.38f,.21f),new(31,-67),new(5,-30,12),-22,-13,.15f),
+            new(new(.52f,1.08f,.21f),new(63,59),new(-.53f,1.36f,.49f),new(43,-48),new(9,-11,8),-6,16,.06f),
+            new(new(.53f,1.06f,.14f),new(72,76),new(-.16f,1.10f,.81f),new(86,0),new(16,20,-8),22,38,.12f),
+            new(new(.45f,1.05f,.12f),new(73,72),new(.08f,.78f,.61f),new(126,55),new(22,34,-10),31,35,.17f),
+            new(new(.41f,1.06f,.24f),new(64,49),new(-.04f,.74f,.51f),new(119,60),new(16,26,-8),23,24,.12f)
+        };
+        static readonly DanceKey[] Finish={
+            Slide[^1],
+            new(new(.11f,1.41f,.47f),new(21,-39),new(-.08f,1.28f,.62f),new(32,42),new(11,15,-3),11,11,.09f),
+            new(new(-.18f,1.53f,.51f),new(28,-51),new(.09f,1.36f,.63f),new(37,53),new(4,3,1),0,-9,.025f),
+            new(new(.08f,1.14f,.76f),new(88,0),new(-.13f,1.05f,.79f),new(88,-2),new(19,-7,3),-8,-31,.12f),
+            new(new(.52f,.84f,.50f),new(125,48),new(-.52f,.8f,.47f),new(122,-48),new(32,-12,6),-13,-39,.21f),
+            new(new(.49f,.82f,.32f),new(117,61),new(-.51f,.8f,.31f),new(115,-61),new(15,-9,5),-11,-31,.10f)
         };
         static Vector3 Curve(Vector3 a,Vector3 b,Vector3 c,Vector3 d,float u)
         {
@@ -62,17 +70,17 @@ namespace TomorinTrial
         void Dance(int move,float p,ref Vector3 hand,ref Vector3 offhand,ref Quaternion? ice,
             ref Quaternion? ember,ref float lean,ref float twist,ref float bank,ref Quaternion rootTurn)
         {
-            var keys=move==0?Opening:move==TrialPlayer.CrossDraw?Rising:move==TrialPlayer.LowReap?Sweep:EmberFinish;
-            var before=move==0?null:move==TrialPlayer.CrossDraw?Opening:move==TrialPlayer.LowReap?Rising:Sweep;
-            var after=move==0?Rising:move==TrialPlayer.CrossDraw?Sweep:move==TrialPlayer.LowReap?EmberFinish:null;
-            float link=move==0?.51f:move==TrialPlayer.CrossDraw?.53f:.56f;
+            var keys=move switch {0=>Opening,TrialPlayer.CrossDraw=>Rising,TrialPlayer.LowReap=>Sweep,TrialPlayer.EmberReturn=>Slide,_=>Finish};
+            var before=keys==Opening?null:keys==Rising?Opening:keys==Sweep?Rising:keys==Slide?Sweep:Slide;
+            var after=keys==Opening?Rising:keys==Rising?Sweep:keys==Sweep?Slide:keys==Slide?Finish:null;
+            float link=keys==Finish?.58f:TrialPlayer.GroundWindow(false,move,false);
             float frame=p<.30f?p*10:3+2*(p-.30f)/(link-.30f);
             int k=Mathf.Min((int)frame,keys.Length-2);
             float u=Mathf.Clamp01(frame-k);
             var a=k==0 && before!=null?before[^2]:keys[Mathf.Max(k-1,0)];
             var b=keys[k];var c=keys[k+1];
             var d=k==keys.Length-2 && after!=null?after[1]:keys[Mathf.Min(k+2,keys.Length-1)];
-            float settle=Ease(link,move==TrialPlayer.EmberReturn?.89f:1,p);
+            float settle=Ease(keys==Finish?.69f:link,1,p);
             hand=Vector3.Lerp(Curve(a.right,b.right,c.right,d.right,u),Ready.right,settle);
             offhand=Vector3.Lerp(Curve(a.left,b.left,c.left,d.left,u),Ready.left,settle);
             // Pelvis leads, shoulders follow, the tips finish last.
@@ -89,8 +97,15 @@ namespace TomorinTrial
             model.localPosition+=new Vector3(-stride*.0023f,-hips.z*(1-settle),Mathf.Abs(stride)*.002f);
             ice=Quaternion.Inverse(rootTurn)*Quaternion.Euler(Vector3.Lerp(Curve(a.ice,b.ice,c.ice,d.ice,u-.41f*lead),Ready.ice,settle));
             ember=Quaternion.Inverse(rootTurn)*Quaternion.Euler(Vector3.Lerp(Curve(a.ember,b.ember,c.ember,d.ember,u-.41f*lead),Ready.ember,settle));
-            if(p>=.16f && p<=.54f)
-                cuttingBlade=move is TrialPlayer.CrossDraw or TrialPlayer.EmberReturn?offhandWeapon:weapon;
+            if(!offhandWeapon && leftStep)
+            {
+                hand=new Vector3(-offhand.x,offhand.y,offhand.z);
+                offhand=new Vector3(-.41f,.82f,.19f);
+                var direction=rootTurn*ember.Value*Vector3.up;
+                direction.x=-direction.x;
+                ice=Quaternion.Inverse(rootTurn)*Quaternion.FromToRotation(Vector3.up,direction);
+            }
+            if(p>=.16f && p<=.54f)cuttingBlade=leftStep && offhandWeapon?offhandWeapon:weapon;
         }
     }
 }

@@ -37,7 +37,7 @@ namespace TomorinTrial
         int GuardHeavyMove=>airborneCombo?FallingDraw:weaveHeavy?SpiralSword:StormWheel;
         void BeginWeaveGuard(Vector2 stick)
         {
-            if(LightOnly || game.Level==TrialLevel.Anon || TerraceIncomingBlade)
+            if(BasicAttacksOnly || game.Level==TrialLevel.Anon || TerraceIncomingBlade)
             {
                 ClearDodgeLink();ClearAttackInputs(false);chainUntil=weaveUntil=0;weavePending=false;
                 attackGuardLatch=true;PlanarVelocity=Vector3.zero;
@@ -93,16 +93,16 @@ namespace TomorinTrial
         {
             bool attacking=Action==FighterAction.Light || Action==FighterAction.Heavy;
             if(!attacking || SwordGuardReturning || Combo==ThunderDragon || Combo==SpiralSword || Combo==RollThrust || Combo==BlinkHorizontalSlash || Combo==MirrorPrismStrike || IsDive(Combo) || IsSakuraThrust && guardFinishPaused)return;
-            if(Locked && LockTarget.Alive)chaseTarget=LockTarget;
-            else if(!chaseTarget || !chaseTarget.Alive)chaseTarget=FindChaseTarget();
+            if(Locked)chaseTarget=LockTarget;
             if(!chaseTarget)return;
             Vector3 offset=Vector3.ProjectOnPlane(chaseTarget.transform.position-transform.position,Vector3.up);
+            if(!Locked && Vector3.Dot(transform.forward,offset.normalized)<.5f){chaseTarget=null;return;}
             if(offset.sqrMagnitude<.16f || Physics.Linecast(transform.position+Vector3.up,chaseTarget.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))return;
             // Follow through the contact phase, then commit to recovery; don't snap across targets.
             if(Progress<.62f)
             {
-                Turn(offset,Locked?1260:780,dt);
-                swordHeading=Vector3.RotateTowards(swordHeading,offset.normalized,Mathf.Deg2Rad*(Locked?1080:660)*dt,0).normalized;
+                Turn(offset,1260,dt);
+                swordHeading=Vector3.RotateTowards(swordHeading,offset.normalized,Mathf.Deg2Rad*1080*dt,0).normalized;
             }
         }
     }

@@ -12,6 +12,7 @@ Shader "Tomorin/Vale/Daybreak"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             float _TownRain;
+            float4 _TownWeather;
             TEXTURE2D(_Map);SAMPLER(sampler_Map);
             struct Output {float4 pos:SV_POSITION;float3 ray:TEXCOORD0;};
             Output Vert(float3 p:POSITION)
@@ -36,6 +37,11 @@ Shader "Tomorin/Vale/Daybreak"
                 color*=half3(1.22,1.19,1.12);
                 half cloud=dot(color,half3(.27,.58,.15));
                 color=lerp(color,half3(.21,.27,.34)+cloud*half3(.82,.87,.91),_TownRain);
+                half horizon=exp2(-4*abs(d.y));
+                half3 dusk=lerp(half3(.14,.08,.21),half3(1.7,.42,.11),horizon)*(.35+cloud);
+                half3 moon=half3(.027,.064,.135)*(.36+cloud*1.6);
+                color=color*(1-_TownWeather.x-_TownWeather.y)+dusk*_TownWeather.x+moon*_TownWeather.y;
+                color+=half3(.53,.72,1)*(.32+cloud)*_TownWeather.z;
                 color=lerp(unity_FogColor.rgb,color,smoothstep(-.058,.136,d.y));
                 return half4(color,1);
             }

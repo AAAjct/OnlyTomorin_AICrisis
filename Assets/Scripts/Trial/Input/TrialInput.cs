@@ -20,6 +20,12 @@ namespace TomorinTrial
         public bool Heal { get; private set; }
         public bool Lock { get; private set; }
         public bool Pause { get; private set; }
+        internal bool ConsumeEntranceSkip()
+        {
+            if(!Pause && Keyboard.current?.escapeKey.wasPressedThisFrame!=true)return false;
+            Pause=false;
+            return true;
+        }
         public bool Confirm { get; private set; }
         public bool Restart { get; private set; }
         public bool Upgrade { get; private set; }

@@ -6,16 +6,16 @@ namespace TomorinTrial
     {
         public static string SwordMoveName(bool heavy,int move)=>move switch
         {
-            0=>heavy?"坠锋":"横雨",1=>"折风",2=>"穿云",3=>"空跃",
+            0=>heavy?"沉锋":"掠影",1=>"折风",2=>"穿云",3=>"空跃",
             4=>"反向斜劈",5=>"樱花突刺",6=>"后撤三月刃",9=>"闪身横斩",
-            11=>"架势直刺",12=>"奔跑横斩",14=>"破势处决",15=>"截锋",16=>"回身抽刀",17=>"蓄力下劈",
+            11=>"架势直刺",12=>"奔跑横斩",14=>"破势处决",15=>"截锋",16=>"回身抽斩",17=>"蓄力下劈",
             18=>"逆潮",19=>"断岳",20=>"插剑落地",22=>"收刀斩",24=>"返潮斩",
             AirBladeFirst=>"空中剑气一",AirBladeSecond=>"空中剑气二",AirBladeThird=>"空中剑气三",
             AirSandDive=>"俯冲落地",SakuraFollowup=>"追击樱花突刺",
             ParryTriple=>"格挡三连刺",ThunderDragon=>"雷吼炮·雷龙",BehindThrust=>"背闪突刺",SpiralSword=>"投刀回旋",DodgeDragon=>"后跃雷吼炮·雷龙",
-            FlowingSweep=>"回身横扫",RisingBridge=>"进步上挑",MoonChase=>"月刃追刺",
-            RollThrust=>"回步刺",RollFlash=>"进步斩",CrossDraw=>"交错斩",LowReap=>"低扫",
-            DoubleFang=>"双牙",EmberReturn=>"焰回锋",WheelFinish=>"满月回锋",RetreatDraw=>"后撤抽刀",ThreadPierce=>"穿针突刺",
+            FlowingSweep=>"风轮",RisingBridge=>"进步上挑",MoonChase=>"月刃追刺",
+            RollThrust=>"回步刺",RollFlash=>"进步斩",CrossDraw=>"逆焰",LowReap=>"回澜",
+            DoubleFang=>"双牙",EmberReturn=>"流火",TwinFinish=>"霜焰合",ChaseRoll=>"翻身追月",MountainBreak=>"裂山",WheelFinish=>"满月回锋",RetreatDraw=>"后撤抽刀",ThreadPierce=>"穿针突刺",
             AirStep=>"小跃",AirCross=>"空中交错",AirWheel=>"空中回旋",AirFan=>"三连飞刃",WallRebound=>"蹬墙借步",
             GatheredPierce=>"蓄势穿针",StormWheel=>"风轮",GuardNeedle=>"反架针刺",GuardBloom=>"散华扇刃",AirPierce=>"浮空穿针",
             HiltStrike=>"剑柄击",HeelTurn=>"扫腿收势",LowVault=>"低跃",VaultSweep=>"腾身横扫",
@@ -40,24 +40,23 @@ namespace TomorinTrial
                 if(!attacking && Time.time>=chainUntil)return "剑术 · 选择起手";
                 bool heavy=attacking?Action==FighterAction.Heavy:chainHeavy;
                 string route=IsAerialMove(Combo)?"空中":heavy?"重击":"轻击";
-                return route+" · "+EquippedMoveName(heavy,Combo);
+                return route+" · "+SwordMoveName(heavy,Combo);
             }
-        }
-
-        string EquippedMoveName(bool heavy,int move)
-        {
-            if(!heavy && animationRig.HasDualBlades)
-            {
-                if(move==0)return "斜斩";
-                if(move==CrossDraw)return "反手上挑";
-                if(move==LowReap)return "低位横扫";
-                if(move==EmberReturn)return "踏步斜斩";
-            }
-            return SwordMoveName(heavy,move);
         }
 
         public string ComboGuideHint(string light,string heavy,string jump,string guard="格挡")
         {
+            if(BasicAttacksOnly)
+            {
+                if(Action==FighterAction.Dodge)return light+" → 掠影";
+                bool active=Action is FighterAction.Light or FighterAction.Heavy;
+                if(airborneCombo || Action is FighterAction.Stagger or FighterAction.Heal)return "动作结束后重新起手";
+                if(!active && Time.time>=chainUntil)return "长按 "+light+" 五连回气 / "+heavy+" 三连破势";
+                bool strong=active?Action==FighterAction.Heavy:chainHeavy;
+                int current=active?Combo:chainCount;
+                return light+" → "+SwordMoveName(false,GroundLink(strong,current,false))+" / "+
+                    heavy+" → "+SwordMoveName(true,GroundLink(strong,current,true));
+            }
             if(SwordGuardReturning)return "瞬移接刀 → 快速返斩至投刀起点";
             if(AutoSwordThrowGuard)return "投刀自动格挡 · 完美格挡后瞬移接刀返斩\n"+light+" 追剑收斩 / "+heavy+" 追剑升龙";
             if(ParryDodgeFollowup)return light+" 背闪突刺 / "+heavy+" 三连刺";
@@ -78,7 +77,7 @@ namespace TomorinTrial
             string guardHint="\n"+guard+" 收剑待反击";
             if(l<0 && h<0)return "终结 · 松开停止 / 长按重新起手"+guardHint;
             string phase=!attacking?"可续接":Progress>(fromHeavy?HeavyLinkProgress(Combo):LightLinkProgress(Combo))?"可接招":"可预输入";
-            return phase+" · "+(l>=0?light+" → "+EquippedMoveName(false,l):"轻击收招")+" / "+(h>=0?heavy+" → "+SwordMoveName(true,h):"重击收招")+guardHint;
+            return phase+" · "+(l>=0?light+" → "+SwordMoveName(false,l):"轻击收招")+" / "+(h>=0?heavy+" → "+SwordMoveName(true,h):"重击收招")+guardHint;
         }
     }
 }

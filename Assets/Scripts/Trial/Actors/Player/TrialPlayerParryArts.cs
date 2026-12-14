@@ -25,7 +25,7 @@ namespace TomorinTrial
 
         void EmpowerParry(bool notify=true)
         {
-            if(LightOnly)return;
+            if(BasicAttacksOnly)return;
             parryReadyUntil=Time.time+1.6f;parryDodgeUntil=0;dragonPower=0;
             if(notify && this==game.Player)game.Hud.Notify("完美格挡 · 轻击影返 / 重击踏空 / 长按重击蓄雷",2.2f);
         }
@@ -38,7 +38,7 @@ namespace TomorinTrial
         }
         bool BeginDragonCharge(TrialInput input)
         {
-            if(!ParryEmpowered || !input.HeavyHeld)return false;
+            if(BasicAttacksOnly || !ParryEmpowered || !input.HeavyHeld)return false;
             if(!Spend(8))return false;
             parryReadyUntil=0;blinkReadyUntil=0;ClearAttackInputs(false);
             protectedUntil=0;dragonPower=0;chargeReady=false;chargeTime=0;Combo=ThunderDragon;
@@ -51,7 +51,7 @@ namespace TomorinTrial
             if(Combo==DodgeDragon){dodgeDragonLanded=false;verticalSpeed=9.6f;airborneCombo=false;}
             if(Combo==BehindThrust)
             {
-                var target=Locked?LockTarget:game.NearestOpponent(this,16);
+                var target=Locked?LockTarget:null;
                 if(target)
                 {
                     float radius=target is TrialEnemy enemy?enemy.BodyRadius:.28f;
@@ -119,7 +119,7 @@ namespace TomorinTrial
                 // Leave clearance for the orbit and its swept collision radius at the low point.
                 start.y=Mathf.Max(start.y,transform.position.y+1.05f);
             }
-            var target=Locked?LockTarget:game.NearestOpponent(this,22);
+            var target=Locked?LockTarget:null;
             Vector3 direction=cue==TrialCombatCue.SpiralSword?transform.forward:target?Vector3.ProjectOnPlane(target.transform.position-transform.position,Vector3.up).normalized:transform.forward;
             if(direction.sqrMagnitude<.01f)direction=transform.forward;
             if(cue==TrialCombatCue.ThunderDragon)
@@ -220,7 +220,7 @@ namespace TomorinTrial
             Teleport(destination);airborneCombo=Combo==SwordRecallRise;replicaSwordUntil=0;
             if(airborneCombo){launchFloor=martialFloor=destination.y;launchHeight=2.2f;swordStart=destination;}
             parryFlights.RemoveAll(f=>f.cue==TrialCombatCue.SpiralSword);
-            var target=Locked?LockTarget:game.NearestOpponent(this,8);
+            var target=Locked?LockTarget:null;
             if(target)Turn(target.transform.position-transform.position,36000,.02f);
             swordHeading=transform.forward;
             if(Weapon)Weapon.gameObject.SetActive(true);

@@ -17,7 +17,7 @@ namespace TomorinTrial
             {
                 var shapes=Resources.Load<GameObject>("Trial/Models/TidalStrokes").transform;
                 foam=shapes.Find("Foam").GetComponent<MeshFilter>().sharedMesh;
-                jade=shapes.Find("Jade").GetComponent<MeshFilter>().sharedMesh;
+                breaker=Resources.Load<Mesh>("Trial/Models/BreakingWave");
                 strokes=new Material(Resources.Load<Shader>("Trial/TidalStrokes"));
                 lake=game.World.Root.GetComponentInChildren<TrialLake>();
                 strokes.SetTexture("_Normals",lake.GetComponent<MeshRenderer>().sharedMaterial.GetTexture("_Normals"));
@@ -39,19 +39,23 @@ namespace TomorinTrial
                 tides[i]=new TideBurst{root=root,crown=crown,pearl=pearl,crownRenderer=cr,pearlRenderer=pr};root.gameObject.SetActive(false);
             }
         }
-        public void SkillImpact(Vector3 point,Color tint)
+        public void SkillImpact(Vector3 point,Color tint,bool heavy=false)
         {
-            if(Mirror.NetworkServer.active){TrialNetworkManager.Current.BroadcastSkillImpact(point,tint);return;}
-            ShowSkillImpact(point,tint);
+            if(Mirror.NetworkServer.active){TrialNetworkManager.Current.BroadcastSkillImpact(point,tint,heavy);return;}
+            ShowSkillImpact(point,tint,heavy);
         }
-        void ShowSkillImpact(Vector3 point,Color tint)
+        void ShowSkillImpact(Vector3 point,Color tint,bool heavy)
         {
             var burst=tides[nextTide++%tides.Length];burst.start=foam?Time.time:Time.unscaledTime;burst.tint=tint;
+            if(heavy)point.y=game.WaterY;
+            burst.root.localScale=heavy?new Vector3(1.42f,1.5f,1.42f):Vector3.one;
             burst.root.position=point+Vector3.up*.08f;burst.root.gameObject.SetActive(true);
             if(foam)
             {
-                lake.Ripple(point,1.55f);
-                Spray(point,105,7.4f);
+                lake.Ripple(point,heavy?2.2f:1.55f);
+                Spray(point,TrialGraphicsBudget.Performance?72:128,heavy?10.6f:7.4f,default,heavy?1.25f:.62f,heavy?1.7f:1);
+                Spray(point,TrialGraphicsBudget.Performance?32:68,heavy?6.8f:4.3f,default,heavy?2.6f:1.55f,heavy?1.45f:1);
+                PressureBurst(point+Vector3.up*.48f,Vector3.forward,.76f);
             }
             else Burst(point+Vector3.up*.3f,tint,50);
             Sound("tideImpact",point,Random.Range(.9f,1.06f));
@@ -65,8 +69,9 @@ namespace TomorinTrial
                 if(p>=1){burst.root.gameObject.SetActive(false);continue;}
                 float radius=Mathf.Lerp(.3f,3.4f,1-Mathf.Pow(1-p,3));
                 burst.crown.localScale=new Vector3(radius,foam?.22f+3.2f*Mathf.Sin(Mathf.PI*Mathf.Sqrt(p)):(1-p)*1.6f,radius);
-                burst.crown.localRotation=Quaternion.Euler(0,p*35,0);
+                burst.crown.localRotation=Quaternion.Euler(0,foam?burst.start*49+p*7:p*35,0);
                 burst.pearl.localScale=new Vector3(radius*1.8f,(1-p)*2,radius*1.8f);
+                if(foam)tideProperties.SetFloat("_Crown",1);
                 var c=burst.tint;c.a=(1-p)*(1-p)*.75f;tideProperties.SetColor("_BaseColor",c);
                 burst.crownRenderer.SetPropertyBlock(tideProperties);burst.pearlRenderer.SetPropertyBlock(tideProperties);
             }

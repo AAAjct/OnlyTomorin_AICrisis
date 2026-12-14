@@ -7,26 +7,6 @@ namespace TomorinTrial
         TrialFighter chaseTarget;
         float chaseRemaining;
 
-        TrialFighter FindChaseTarget()
-        {
-            TrialFighter best=null;float score=float.MaxValue;
-            foreach(var candidate in game.Opponents(this))
-            {
-                if(!candidate || !candidate.Alive)continue;
-                var offset=candidate.transform.position-transform.position;
-                if(Mathf.Abs(offset.y)>3.5f)continue;
-                offset.y=0;float distance=offset.magnitude;
-                float angle=Vector3.Angle(transform.forward,offset);
-                if(distance>(candidate==LockTarget?24:10) || angle>(candidate==LockTarget?180:80))continue;
-                if(Physics.Linecast(transform.position+Vector3.up,candidate.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))continue;
-                if(Combo==RollThrust && candidate==LockTarget && Mathf.Abs(candidate.transform.position.y-transform.position.y)<1.2f)
-                    return candidate;
-                float rank=distance+angle*.035f-(candidate==LockTarget?2:0);
-                if(rank<score){score=rank;best=candidate;}
-            }
-            return best;
-        }
-
         void TickAttackChase(float dt,TrialInput input)
         {
             if(Combo==23){if(Progress>.40f && Progress<.70f)Move(-transform.forward*3.2f,dt);return;}

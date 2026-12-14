@@ -1,16 +1,16 @@
 using System.Collections.Generic;
-using DG.Tweening;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace TomorinTrial
 {
-    public enum DeepFishSkill { None, TailSweep, TidalCharge, BellySlam, BubbleBarrage, Maelstrom, Enrage, ReverseTail, RiptideRush, DelayedSlam, AbyssRain, TideRake, Undertow, Breach }
+    public enum DeepFishSkill { None, TailSweep, TidalCharge, BellySlam, BubbleBarrage, Maelstrom, Enrage, ReverseTail, RiptideRush, DelayedSlam, AbyssRain, TideRake, Undertow, Breach, ReturningTide, DrunkenTide, WakeChase, Backwash, Capsize }
 
     // Fixed-size hazards and reused telegraphs keep the encounter bounded and allocation-free.
     public sealed partial class TrialBoss : MonoBehaviour
     {
-        const float TailSweepHeight=.8f,TailSweepHalfHeight=.25f;
+        float tailDamage;
+        internal bool TailAttack=>ChainAttack || Skill is DeepFishSkill.TailSweep or DeepFishSkill.ReverseTail;
         internal static float PulseTime(int i)=>.34f+.16f*i;
         public DeepFishSkill Skill { get; private set; }
         public float SkillProgress => duration>0?Mathf.Clamp01(age/duration):0;
@@ -18,6 +18,7 @@ namespace TomorinTrial
         {
             get
             {
+                if(ChainAttack)return Mathf.Min(1,ChainPose(out _)*2);
                 float p=SkillProgress;
                 if(Skill==DeepFishSkill.TideRake)return p<PulseTime(0)?p/PulseTime(0):Mathf.InverseLerp(PulseTime(0),PulseTime(2),p);
                 if(Skill==DeepFishSkill.ReverseTail)return p<.43f?Mathf.Clamp01(p/.30f):Mathf.InverseLerp(.43f,.66f,p);
@@ -31,13 +32,14 @@ namespace TomorinTrial
         public TrialBossBoon Boon {get;private set;}
         public void RollBoon(){Boon=(TrialBossBoon)Random.Range(1,4);}
         public void ClearBoon(){Boon=TrialBossBoon.None;}
-        public bool WindingUp => Skill!=DeepFishSkill.None && (Skill==DeepFishSkill.RiptideRush?(SkillProgress<.20f || SkillProgress>=.46f && SkillProgress<.67f):Skill==DeepFishSkill.ReverseTail?(SkillProgress<.30f || SkillProgress>=.43f && SkillProgress<.66f):Skill==DeepFishSkill.AbyssRain?(SkillProgress<.40f || SkillProgress>=.5f && SkillProgress<.82f):SkillProgress<ImpactPoint);
+        public bool WindingUp => ChainAttack?WarningProgress<1:Skill!=DeepFishSkill.None && (Skill==DeepFishSkill.RiptideRush?(SkillProgress<.20f || SkillProgress>=.46f && SkillProgress<.67f):Skill==DeepFishSkill.ReverseTail?(SkillProgress<.30f || SkillProgress>=.43f && SkillProgress<.66f):Skill==DeepFishSkill.AbyssRain?(SkillProgress<.40f || SkillProgress>=.5f && SkillProgress<.82f):SkillProgress<ImpactPoint);
         internal float EntryHeight=>game.FishHeight;
+        internal float SurfaceOffset=>Diving?0:game.WaterY-transform.position.y;
         public bool WaterDuel=>game.Level==TrialLevel.BigFish;
-        internal bool Diving=>Skill==DeepFishSkill.Breach && SkillProgress<.72f;
+        internal bool Diving=>Skill==DeepFishSkill.Capsize && age<5.4f || Skill==DeepFishSkill.Breach && SkillProgress<.72f;
         public bool Unblockable => Skill==DeepFishSkill.Breach || Skill==DeepFishSkill.Undertow || Skill==DeepFishSkill.TidalCharge || Skill==DeepFishSkill.BellySlam || Skill==DeepFishSkill.Maelstrom || Skill==DeepFishSkill.Enrage || Skill==DeepFishSkill.RiptideRush || Skill==DeepFishSkill.DelayedSlam || Skill==DeepFishSkill.AbyssRain || Skill==DeepFishSkill.TideRake;
-        public bool CanBeDeflected=>Skill==DeepFishSkill.TailSweep || Skill==DeepFishSkill.ReverseTail || Skill==DeepFishSkill.TidalCharge || Skill==DeepFishSkill.RiptideRush;
-        public bool Recovering=>Skill!=DeepFishSkill.None && SkillProgress>=(Skill switch
+        public bool CanBeDeflected=>ChainAttack || Skill==DeepFishSkill.WakeChase || Skill==DeepFishSkill.TailSweep || Skill==DeepFishSkill.ReverseTail || Skill==DeepFishSkill.TidalCharge || Skill==DeepFishSkill.RiptideRush;
+        public bool Recovering=>TailCombo?age>=Beats[^1]+halfSwing:QuayMove ? age>=quayRecovery : Skill!=DeepFishSkill.None && SkillProgress>=(Skill switch
         {
             DeepFishSkill.TailSweep=>.64f, DeepFishSkill.ReverseTail=>.80f,
             DeepFishSkill.TidalCharge=>.69f, DeepFishSkill.RiptideRush=>.89f,
@@ -47,10 +49,16 @@ namespace TomorinTrial
             _=>ImpactPoint
         });
         public Transform Visual { get; private set; }
-        public string SkillName => NameOf(Skill);
+        public string SkillName => game.QuayDuel?Skill switch
+        {
+            DeepFishSkill.Undertow=>"逆水",
+            DeepFishSkill.Breach=>Enraged?"鱼跃龙门":"潜龙出水",
+            DeepFishSkill.BellySlam=>"沉江",DeepFishSkill.RiptideRush=>"折流双袭",
+            _=>NameOf(Skill)
+        }:NameOf(Skill);
         public int AttacksStarted { get; private set; }
         public int ActiveHazards { get {int n=0;foreach(var h in hazards)if(h.active)n++;return n;} }
-        float ImpactPoint => Skill==DeepFishSkill.Breach?.72f: Skill==DeepFishSkill.Undertow?.62f: Skill==DeepFishSkill.TideRake?PulseTime(2):Skill==DeepFishSkill.DelayedSlam?.72f:Skill==DeepFishSkill.BellySlam?.54f:Skill==DeepFishSkill.Maelstrom?.42f:Skill==DeepFishSkill.BubbleBarrage?.30f:Skill==DeepFishSkill.Enrage?.55f:.36f;
+        float ImpactPoint => Skill==DeepFishSkill.WakeChase?1.62f/duration:Skill==DeepFishSkill.Backwash?1.05f/duration: Skill==DeepFishSkill.Breach?.72f: Skill==DeepFishSkill.Undertow?.62f: Skill==DeepFishSkill.TideRake?PulseTime(2):Skill==DeepFishSkill.DelayedSlam?.72f:Skill==DeepFishSkill.BellySlam?.54f:Skill==DeepFishSkill.Maelstrom?.42f:Skill==DeepFishSkill.BubbleBarrage?.30f:Skill==DeepFishSkill.Enrage?.55f:.36f;
         readonly TrialDuelRead duel=new TrialDuelRead();
         bool duelDeflected;
         internal bool BracesAgainst(TrialFighter attacker)=>Skill!=DeepFishSkill.None && !Recovering && duel.BracesAgainst(attacker);
@@ -58,6 +66,8 @@ namespace TomorinTrial
         internal bool RetainNextBeat()
         {
             duelDeflected=true;
+            if(TailCombo)return age<Beats[^1]-halfSwing;
+            if(ChainAttack)return age<quayRecovery-.05f;
             return Skill==DeepFishSkill.ReverseTail && SkillProgress<.43f ||
                 Skill==DeepFishSkill.RiptideRush && SkillProgress<.46f;
         }
@@ -76,10 +86,10 @@ namespace TomorinTrial
         LineRenderer[] markWarnings=new LineRenderer[4];
         bool landed;
         Vector3 aim,origin,heading;
-        LineRenderer warning,fill,sweep;
+        LineRenderer warning,fill;
         Material water,bubble;
         readonly Vector3[] ringPoints=new Vector3[65];
-        readonly Hazard[] hazards=new Hazard[64];
+        Hazard[] hazards;
         readonly TrialPlayer[] soloTarget=new TrialPlayer[1];
         readonly HashSet<TrialPlayer> contacted=new HashSet<TrialPlayer>();
         IEnumerable<TrialPlayer> Targets=>Mirror.NetworkServer.active?TrialNetworkManager.Current.Players:soloTarget;
@@ -101,19 +111,21 @@ namespace TomorinTrial
             foreach(var collider in Visual.GetComponentsInChildren<Collider>())Destroy(collider);
             var meshes=Visual.GetComponentsInChildren<Renderer>();var bounds=meshes[0].bounds;
             foreach(var r in meshes)bounds.Encapsulate(r.bounds);
-            Visual.localScale*=2.85f/bounds.size.y;
+            Visual.localScale*=(WaterDuel?8.55f:2.85f)/bounds.size.y;
             bounds=meshes[0].bounds;foreach(var r in meshes)bounds.Encapsulate(r.bounds);
             Visual.position+=new Vector3(transform.position.x-bounds.center.x,transform.position.y-bounds.min.y,transform.position.z-bounds.center.z);
+            if(WaterDuel)Visual.localPosition=new Vector3(0,Visual.localPosition.y,0);
             foreach(var r in meshes)if(r is SkinnedMeshRenderer skin)
             {skin.updateWhenOffscreen=false;var b=skin.localBounds;b.Expand(b.size*.65f);skin.localBounds=b;}
             var rig=gameObject.AddComponent<TrialBossRig>();rig.Initialize(owner,this,Visual);
-            rig.AttachCrown(trial.World.Glow);
+            if(WaterDuel)game.CameraRig.WaterBoss=rig;
             water=new Material(Resources.Load<Material>("Trial/VFX/TideRibbon"));
             bubble=new Material(Resources.Load<Material>("Trial/VFX/TideShell"));
-            warning=Line("Skill boundary",.10f);fill=Line("Skill charge",.045f);sweep=Line("Tail arc",.20f);
+            warning=Line("Skill boundary",.10f);fill=Line("Skill charge",.045f);
             for(int i=0;i<markWarnings.Length;i++)markWarnings[i]=Line("Abyss rain target "+i,.12f);
             warning.gameObject.AddComponent<TrialSkillSurface>().Initialize(warning);
             foreach(var mark in markWarnings)mark.gameObject.AddComponent<TrialSkillSurface>().Initialize(mark);
+            hazards=new Hazard[game.QuayDuel?0:64];
             for(int i=0;i<hazards.Length;i++)
             {
                 var obj=GameObject.CreatePrimitive(PrimitiveType.Sphere);obj.name="Pooled tide bubble "+i;obj.layer=2;
@@ -139,6 +151,11 @@ namespace TomorinTrial
         {
             switch(skill)
             {
+                case DeepFishSkill.ReturningTide:return "回澜三式";
+                case DeepFishSkill.DrunkenTide:return "醉潮五连";
+                case DeepFishSkill.Backwash:return "回头望月";
+                case DeepFishSkill.WakeChase:return "追浪";
+                case DeepFishSkill.Capsize:return "沧海覆舟";
                 case DeepFishSkill.Breach:return "潜渊 · 破水";
                 case DeepFishSkill.Undertow:return "吞月 · 回流";
                 case DeepFishSkill.TailSweep:return "摆尾断浪";
@@ -168,13 +185,14 @@ namespace TomorinTrial
         public void ApplyNetwork(TrialBossState state)
         {
             bool newSkill=state.skill!=0 && ((byte)Skill!=state.skill || state.age+.1f<age);
+            float previousAge=newSkill?0:age;
             Skill=(DeepFishSkill)state.skill;age=state.age;duration=state.duration;aim=state.aim;origin=state.origin;heading=state.heading;Enraged=state.enraged;Frenzied=state.frenzied;variant=state.variant;
             Boon=state.boon;
             if(newSkill)game.Effects.Sound(CanBeDeflected && Unblockable?"tideCharge":"warning",transform.position,Unblockable?.85f:1.1f);
+            PlayFishMotion(previousAge);
             EnsureMarks(state.marks==null?0:state.marks.Length);markCount=state.marks==null?0:state.marks.Length;for(int i=0;i<markCount;i++)marks[i]=state.marks[i];
             Color tint=Unblockable?new Color(1,.19f,.12f,.9f):new Color(1,.77f,.25f,.9f);
             HideWarnings();DrawTelegraphs(tint);
-            if(!WaterDuel)DrawActiveSweep();
             int count=state.hazards==null?0:Mathf.Min(hazards.Length,state.hazards.Length);
             for(int i=0;i<hazards.Length;i++)
             {
@@ -199,7 +217,7 @@ namespace TomorinTrial
             {if(Skill!=DeepFishSkill.None)CancelAttack();if(fighter.ActionTime>=fighter.ActionDuration)fighter.BossBegin(FighterAction.Free,0);return;}
             if(!Enraged && fighter.PhaseTwo && Skill==DeepFishSkill.None){Enraged=true;StartSkill(DeepFishSkill.Enrage);}
             if(!Frenzied && fighter.Health<fighter.MaxHealth*.25f)
-            {Frenzied=true;game.Hud.Notify("深渊狂潮 · 小心连续变招",2);}
+            {Frenzied=true;if(!game.QuayDuel)game.Hud.Notify("深渊狂潮 · 小心连续变招",2);}
             if(Skill!=DeepFishSkill.None){TickSkill(dt);return;}
             cooldown-=dt;
             var delta=game.CombatTarget.transform.position-transform.position;delta.y=0;
@@ -229,6 +247,7 @@ namespace TomorinTrial
                 DeepFishSkill choice;
                 if(reactiveCooldown<=0 && distance<5.5f && Vector3.Angle(transform.forward,delta)>100)
                 {choice=DeepFishSkill.ReverseTail;reactiveCooldown=5;}
+                else if(distance<4.1f && previousChoice!=DeepFishSkill.ReturningTide)choice=TailOpening();
                 else
                 {
                     choice=ChooseDuelResponse(distance);
@@ -299,15 +318,17 @@ namespace TomorinTrial
         {
             if(!fighter.Alive || next==DeepFishSkill.None)return;
             // Retain the enum ID for serialized/network data, but retire the tracking feint slam.
-            if(next==DeepFishSkill.DelayedSlam)return;
-            HideWarnings();Skill=next;previousChoice=next;regroupTime=0;age=0;waves=0;markCount=0;variant=AttacksStarted%2;landed=duelDeflected=false;contacted.Clear();AttacksStarted++;
+            if(next==DeepFishSkill.DelayedSlam || game.QuayDuel && next is DeepFishSkill.BubbleBarrage or DeepFishSkill.Maelstrom)return;
+            tailDamage=0;HideWarnings();Skill=next;previousChoice=next;regroupTime=0;age=0;waves=0;markCount=0;variant=AttacksStarted%2;landed=duelDeflected=false;contacted.Clear();AttacksStarted++;
+            if(TailCombo)variant=duel.EarlyDodge || duel.RepeatingParry || (!duel.Charging && !duel.Healing && Random.value<.32f)?1:0;
             origin=transform.position;aim=ClampArena(game.CombatTarget.transform.position);
             // Commit before takeoff. The moving body and the warning share one fixed destination.
             if(next==DeepFishSkill.BellySlam)
             {
-                Vector3 start=new(origin.x,0,origin.z);
+                Vector3 start=new(origin.x,game.WaterY,origin.z);
                 aim=start+Vector3.ClampMagnitude(aim-start,6.5f);
-                if(!game.IsRunStage)
+                if(game.QuayDuel)aim=SafeLanding(aim);
+                else if(!game.IsRunStage)
                 {
                     Vector3 center=TrialWorld.BasinCenter;
                     aim=center+Vector3.ClampMagnitude(aim-center,18.9f);
@@ -315,7 +336,7 @@ namespace TomorinTrial
             }
             heading=Vector3.ProjectOnPlane(aim-origin,Vector3.up).normalized;
             if(heading.sqrMagnitude<.01f)heading=transform.forward;
-            fighter.BossFace(heading,36000,.02f);
+            if(next!=DeepFishSkill.Backwash)fighter.BossFace(heading,36000,.02f);
             duration=next is DeepFishSkill.ReverseTail or DeepFishSkill.TideRake?3.3f:next==DeepFishSkill.RiptideRush?3.6f:next==DeepFishSkill.DelayedSlam?3.15f:next==DeepFishSkill.AbyssRain?4.2f:next==DeepFishSkill.TailSweep?1.9f:next==DeepFishSkill.TidalCharge?2f:next==DeepFishSkill.BellySlam?2.5f:next==DeepFishSkill.BubbleBarrage?2.7f:next==DeepFishSkill.Maelstrom?3.5f:2.1f;
             if(next==DeepFishSkill.Undertow)duration=3.1f;
             if(next==DeepFishSkill.Breach)
@@ -342,6 +363,7 @@ namespace TomorinTrial
                 markCount=3;
                 for(int i=0;i<markCount;i++)marks[i]=ClampArena(origin+heading*(2+2.4f*i));
             }
+            if(game.QuayDuel || TailCombo)BeginQuayMove(next);
             fighter.BossBegin(Unblockable?FighterAction.Heavy:FighterAction.Light,duration);
             game.Effects.Sound(CanBeDeflected && Unblockable?"tideCharge":"warning",transform.position,Unblockable?.85f:1.1f);
         }
@@ -352,14 +374,38 @@ namespace TomorinTrial
             for(int i=0;i<8;i++)
             {
                 var point=ClampArena(target+Quaternion.Euler(0,i*45,0)*Vector3.forward*1.7f);
+                if(game.QuayDuel)
+                {
+                    point=QuayBodyPoint(point);
+                    if(Vector3.ProjectOnPlane(point-game.CombatTarget.transform.position,Vector3.up).sqrMagnitude<1.6f)continue;
+                }
                 if(!Physics.CheckSphere(point+Vector3.up,.8f,TrialWorld.WorldCollisionMask,QueryTriggerInteraction.Ignore))return point;
             }
             return origin;
         }
 
+        void PlayFishMotion(float previousAge)
+        {
+            if(Skill==DeepFishSkill.None || age<=previousAge)return;
+            bool Crossed(float fraction)=>previousAge<duration*fraction && age>=duration*fraction;
+            string sound=Skill switch
+            {
+                DeepFishSkill.Breach or DeepFishSkill.Capsize or DeepFishSkill.Undertow when Crossed(.035f)=>"bossDive",
+                DeepFishSkill.TailSweep when Crossed(.36f)=>"bossTail",
+                DeepFishSkill.ReverseTail when Crossed(.30f) || Crossed(.66f)=>"bossTail",
+                DeepFishSkill.TidalCharge when Crossed(.36f)=>"bossRush",
+                DeepFishSkill.RiptideRush when Crossed(.20f) || Crossed(.67f)=>"bossRush",
+                DeepFishSkill.WakeChase when previousAge<1.62f && age>=1.62f=>"bossRush",
+                DeepFishSkill.Enrage when Crossed(.55f)=>"bossAwaken",
+                DeepFishSkill.Maelstrom when Crossed(.42f) || Crossed(.55f) || Crossed(.68f) || Frenzied && Crossed(.81f)=>"bossWave",
+                _=>null
+            };
+            if(sound!=null)game.Effects.Sound(sound,transform.position);
+        }
         void TickSkill(float dt)
         {
-            age+=dt;float p=SkillProgress;
+            float previousAge=age;age+=dt;float p=SkillProgress;
+            PlayFishMotion(previousAge);
             fighter.BossMotion(0);
             Color tint=Unblockable?new Color(1,.19f,.12f,.9f):new Color(1,.77f,.25f,.9f);
             warning.enabled=fill.enabled=false;
@@ -368,21 +414,22 @@ namespace TomorinTrial
                 if(p<.40f)aim=SurfaceTarget();
                 float depth=Mathf.SmoothStep(0,1,p/.18f)*(1-Mathf.SmoothStep(0,1,(p-.57f)/.15f));
                 var point=Vector3.Lerp(origin,aim,Mathf.SmoothStep(0,1,(p-.18f)/.39f));
-                fighter.SwimTo(point-Vector3.up*(depth*5.7f),p>=ImpactPoint);
+                fighter.SwimTo(point-Vector3.up*(depth*11),p>=ImpactPoint);
                 if(p>=ImpactPoint)
                 {
                     landed=true;Area(aim,3.8f,44);Impact(aim);
-                    if(Enraged)SpawnWave(aim,6.5f);
+                    if(Enraged && !game.QuayDuel)SpawnWave(aim,6.5f);
                 }
             }
             DrawTelegraphs(tint);
+            if(QuayMove && !TickQuayMove(dt))return;
             if(Skill==DeepFishSkill.Undertow)
             {
                 if(p<.52f)
                 {
                     foreach(var target in Targets)
                     {
-                        if(!target || !target.Alive || target.Invulnerable || target.transform.position.y>.3f)continue;
+                        if(!target || !target.Alive || target.Invulnerable || target.transform.position.y>game.WaterY+.3f)continue;
                         var pull=Vector3.ProjectOnPlane(origin-target.transform.position,Vector3.up);
                         if(pull.sqrMagnitude<81 && !Blocked(origin,target.transform.position))target.ApplyCombatImpulse(pull.normalized*(1.4f+5*p));
                     }
@@ -394,15 +441,17 @@ namespace TomorinTrial
                 while(waves<markCount && p>=PulseTime(waves))DetonateMark(marks[waves++],1.6f);
             if(Skill==DeepFishSkill.ReverseTail)
             {
-                if(p>=.30f && p<.43f)SweepContact(4.3f,-110,110,.30f,.43f,30,dt);
-                if(p>=.43f && waves==0){waves=1;contacted.Clear();sweep.enabled=false;}
-                if(p>=.66f && p<.80f)SweepContact(4.3f,70,290,.66f,.80f,34,dt);
-                if(p>=.80f)sweep.enabled=false;
+                if(p>=.30f && age-dt<duration*.43f)tailDamage=30;
+                if(p>=.66f && age-dt<duration*.80f)
+                {
+                    if(waves==0){waves=1;contacted.Clear();}
+                    tailDamage=34;
+                }
             }
             if(Skill==DeepFishSkill.RiptideRush)
             {
                 if(p>=.46f && waves==0)
-                {waves=1;contacted.Clear();origin=transform.position;aim=game.CombatTarget.transform.position;heading=Vector3.ProjectOnPlane(aim-origin,Vector3.up).normalized;fighter.BossFace(heading,36000,.02f);}
+                {waves=1;landed=false;contacted.Clear();origin=transform.position;aim=game.CombatTarget.transform.position;heading=Vector3.ProjectOnPlane(aim-origin,Vector3.up).normalized;fighter.BossFace(heading,36000,.02f);}
                 if(p>=.20f && p<.42f || p>=.67f && p<.89f)
                 {if(!Rush(Enraged?19:17,120,40,dt))return;}
             }
@@ -422,14 +471,8 @@ namespace TomorinTrial
                 if(repeat && waves==2 && p>=.82f){DetonateMarks();waves=3;markCount=0;}
                 if(!repeat && waves>0)markCount=0;
             }
-            if(Skill==DeepFishSkill.TailSweep)
-            {
-                if(p>=.36f && p<=.64f)
-                {
-                    SweepContact(4.1f,-110,110,.36f,.64f,30,dt);
-                }
-                else sweep.enabled=false;
-            }
+            if(Skill==DeepFishSkill.TailSweep && p>=.36f && age-dt<duration*.64f)
+                tailDamage=game.QuayDuel?24:30;
             if(Skill==DeepFishSkill.TidalCharge && p>=.36f && p<=.69f)
             {if(!Rush(Enraged?18:15,100,38,dt))return;}
             if(Skill==DeepFishSkill.BellySlam)
@@ -446,14 +489,14 @@ namespace TomorinTrial
                     }
                 }
             }
-            if(Skill==DeepFishSkill.BubbleBarrage && waves<(WaterDuel?(Enraged?3:2):Frenzied?4:3) && p>=.30f+waves*.14f)
+            if(!game.QuayDuel && Skill==DeepFishSkill.BubbleBarrage && waves<(WaterDuel?(Enraged?3:2):Frenzied?4:3) && p>=.30f+waves*.14f)
             {ShootFan(waves++);game.Effects.Sound("bubbleCast",transform.position,.95f);}
             if(Skill==DeepFishSkill.Maelstrom && waves<(Frenzied?4:3) && p>=.42f+waves*.13f)
             {SpawnWave(transform.position,7.0f+waves*.65f);waves++;game.Effects.Sound("warning",transform.position,.75f);}
             if(Skill==DeepFishSkill.Enrage && !landed && p>=.55f)
             {
                 landed=true;
-                if(WaterDuel){Impact(transform.position);SpawnWave(transform.position,6);}
+                if(WaterDuel)Impact(transform.position);
                 else {game.Effects.Burst(transform.position+Vector3.up,Color.cyan,65);game.CameraRig.Kick(.35f);}
             }
             // A parry can cancel the skill inside Contact; preserve the resulting stagger.
@@ -464,7 +507,7 @@ namespace TomorinTrial
                 {
                     // A single hit can lead into one second beat. Whiffs and parries always yield the turn.
                     float range=Vector3.Distance(transform.position,game.CombatTarget.transform.position);
-                    if(Enraged && !duelDeflected && comboDepth==0 && contacted.Count>0 && range<4 &&
+                    if(!game.QuayDuel && Enraged && !duelDeflected && comboDepth==0 && contacted.Count>0 && range<4 &&
                         previous is DeepFishSkill.TidalCharge or DeepFishSkill.TailSweep)
                     {
                         comboDepth=1;
@@ -474,6 +517,7 @@ namespace TomorinTrial
                     orbitSide=-orbitSide;comboDepth=0;
                     regroupTime=previous is DeepFishSkill.Breach or DeepFishSkill.Undertow?.65f:.25f;
                     cooldown=regroupTime+(Frenzied?.22f:Enraged?.42f:.68f);
+                    if(game.QuayDuel){regroupTime=0;cooldown=Frenzied?.09f:.18f;}
                     return;
                 }
                 if(Enraged && !duelDeflected && comboDepth<(Frenzied?2:1) && previous!=DeepFishSkill.Enrage && previous!=DeepFishSkill.AbyssRain && ActiveHazards<12)
@@ -491,6 +535,7 @@ namespace TomorinTrial
 
         Vector3 ClampArena(Vector3 point)
         {
+            if(game.QuayDuel)return new Vector3(Mathf.Clamp(point.x,-23.5f,23.5f),game.WaterY,Mathf.Clamp(point.z,-172.6f,-145.5f));
             point.y=0;
             if(game.IsRunStage)return new Vector3(Mathf.Clamp(point.x,-22.5f,22.5f),0,Mathf.Clamp(point.z,2,48));
             Vector3 center=TrialWorld.BasinCenter;
@@ -529,7 +574,8 @@ namespace TomorinTrial
         void DrawTelegraphs(Color tint)
         {
             foreach(var line in markWarnings)line.enabled=false;
-            if(!WindingUp || WaterDuel && Skill!=DeepFishSkill.TideRake)return;
+            if(ChainAttack || Skill is DeepFishSkill.TailSweep or DeepFishSkill.ReverseTail)return;
+            if(game.QuayDuel || !WindingUp || WaterDuel && Skill!=DeepFishSkill.TideRake)return;
             if(Skill==DeepFishSkill.TideRake)
             {
                 for(int i=0;i<markCount;i++)if(SkillProgress<PulseTime(i))Circle(markWarnings[i],marks[i],1.7f,tint);
@@ -540,38 +586,36 @@ namespace TomorinTrial
             if(Skill==DeepFishSkill.TidalCharge || Skill==DeepFishSkill.RiptideRush)DrawCharge(tint);
             else if(Skill==DeepFishSkill.BellySlam || Skill==DeepFishSkill.DelayedSlam)
             {float radius=Skill==DeepFishSkill.DelayedSlam?4.7f:3.25f;Circle(warning,aim,radius,tint);Circle(fill,aim,radius*Mathf.Clamp01(SkillProgress/ImpactPoint),tint);}
-            else if(Skill==DeepFishSkill.ReverseTail)Arc(warning,transform.position,4.3f,SkillProgress<.43f?-110:70,SkillProgress<.43f?110:290,tint);
-            else if(Skill==DeepFishSkill.TailSweep){Arc(warning,transform.position,4.1f,-110,110,tint);Arc(fill,transform.position,4.1f*Mathf.Clamp01(SkillProgress/.36f),-110,110,tint);}
             else Circle(warning,transform.position,Skill==DeepFishSkill.Maelstrom?9:2.3f,tint);
         }
-        internal static float TailStrike(float progress)=>DOVirtual.EasedValue(0,1,progress,Ease.InOutSine);
-        static float SweepAngle(float from,float to,float begin,float end,float progress)
-            =>Mathf.Lerp(from,to,TailStrike(Mathf.InverseLerp(begin,end,progress)));
-
-        void DrawActiveSweep()
+        // Resolve after the rig has blended this frame's pose. Only the combat tick arms damage.
+        internal void TraceTail(Vector3[] previous,Vector3[] current)
         {
-            float p=SkillProgress;
-            if(Skill==DeepFishSkill.TailSweep && p>=.36f && p<=.64f)
-            {float angle=SweepAngle(-110,110,.36f,.64f,p);Arc(sweep,transform.position+Vector3.up*TailSweepHeight,4.1f,angle-7,angle+7,Color.cyan);}
-            if(Skill==DeepFishSkill.ReverseTail && (p>=.30f && p<.43f || p>=.66f && p<.80f))
-            {float angle=p<.43f?SweepAngle(-110,110,.30f,.43f,p):SweepAngle(70,290,.66f,.80f,p);Arc(sweep,transform.position+Vector3.up*TailSweepHeight,4.3f,angle-7,angle+7,Color.cyan);}
-        }
-        void SweepContact(float radius,float from,float to,float begin,float end,float damage,float dt)
-        {
-            float current=SweepAngle(from,to,begin,end,SkillProgress);
-            float previous=SweepAngle(from,to,begin,end,(age-dt)/duration);
-            var center=transform.position+Vector3.up*TailSweepHeight;
-            if(!WaterDuel)Arc(sweep,center,radius,current-7,current+7,new Color(.25f,.9f,1,.95f));
+            float damage=tailDamage;tailDamage=0;
+            if(WaterDuel)game.Effects.SweepWater(previous,current);
+            if(damage<=0)return;
             foreach(var target in Targets)
             {
-                if(!target || !target.Alive || contacted.Contains(target) || !target.OverlapsAttackHeight(center.y-TailSweepHalfHeight,center.y+TailSweepHalfHeight))continue;
-                var delta=Vector3.ProjectOnPlane(target.transform.position-transform.position,Vector3.up);
-                if(delta.magnitude>radius-.12f || Blocked(transform.position,target.transform.position))continue;
-                float angle=Vector3.SignedAngle(transform.forward,delta,Vector3.up);
-                if(from>=0)angle=Mathf.Repeat(angle,360);
-                float margin=Mathf.Asin(Mathf.Clamp01(.45f/Mathf.Max(.45f,delta.magnitude)))*Mathf.Rad2Deg;
-                if(angle<previous-margin || angle>current+margin)continue;
-                contacted.Add(target);target.ReceiveHit(fighter,damage,30);
+                if(!target || !target.Alive || contacted.Contains(target))continue;
+                var center=target.transform.position;
+                for(int i=0;i<current.Length;i++)
+                {
+                    var travel=current[i]-previous[i];
+                    var flat=new Vector2(travel.x,travel.z);
+                    var offset=new Vector2(center.x-previous[i].x,center.z-previous[i].z);
+                    float t=Mathf.Clamp01(Vector2.Dot(offset,flat)/Mathf.Max(.00001f,flat.sqrMagnitude));
+                    var point=previous[i]+travel*t;
+                    if((offset-flat*t).sqrMagnitude>.6f*.6f || !target.OverlapsAttackHeight(point.y-.3f,point.y+.3f))continue;
+                    if(Blocked(transform.position,center))break;
+                    contacted.Add(target);
+                    if(target.ReceiveHit(fighter,damage,30) && target.Alive && WaterDuel)
+                    {
+                        var sweep=new Vector3(flat.x,0,flat.y);
+                        if(sweep.sqrMagnitude<.00001f)sweep=center-transform.position;
+                        target.LaunchFromRush(sweep,true);
+                    }
+                    break;
+                }
                 if(Skill==DeepFishSkill.None)break;
             }
         }
@@ -582,16 +626,42 @@ namespace TomorinTrial
             {
                 if(!target||!target.Alive||contacted.Contains(target)||!target.OverlapsAttackHeight(transform.position.y,transform.position.y+TrialFighter.GroundMeleeHeight))continue;
                 var delta=target.transform.position-transform.position;delta.y=0;
-                if(delta.magnitude>range-.12f||Vector3.Angle(transform.forward,delta)>angle-4||Blocked(transform.position,target.transform.position))continue;
-                contacted.Add(target);landed=true;target.ReceiveHit(fighter,damage,30,unblockable);
+                if(delta.magnitude>range+.001f||Vector3.Angle(heading,delta)>angle-4||Blocked(transform.position,target.transform.position))continue;
+                contacted.Add(target);
+                if(!target.Invulnerable)landed=true;
+                if(target.ReceiveHit(fighter,damage,30,unblockable) && target.Alive)
+                {
+                    if(WaterDuel)target.LaunchFromRush(heading);
+                    else target.ApplyCombatImpulse(heading*10);
+                }
                 if(Skill==DeepFishSkill.None)break;
             }
         }
         void Area(Vector3 point,float range,float damage)
-        {foreach(var target in Targets)if(target&&target.Alive&&target.OverlapsAttackHeight(point.y-.1f,point.y+.3f)&&Vector3.ProjectOnPlane(target.transform.position-point,Vector3.up).magnitude<range-.18f&&!Blocked(point,target.transform.position))target.ReceiveHit(fighter,damage,35,true);}
+        {
+            bool landing=WaterDuel && Skill is DeepFishSkill.BellySlam or DeepFishSkill.Breach or DeepFishSkill.Capsize;
+            foreach(var target in Targets)
+            {
+                if(!target || !target.Alive || !target.OverlapsAttackHeight(point.y-.1f,point.y+.3f))continue;
+                var delta=Vector3.ProjectOnPlane(target.transform.position-point,Vector3.up);
+                float distance=delta.magnitude;
+                if(distance>=range-.18f || Blocked(point,target.transform.position))continue;
+                if(!target.ReceiveHit(fighter,damage,35,true) || !landing || !target.Alive)continue;
+                var outward=distance>.05f?delta/distance:heading;
+                var body=target.GetComponent<CharacterController>();
+                float overlap=fighter.BodyRadius+body.radius-distance;
+                if(overlap>0)body.Move(outward*overlap);
+                target.ApplyCombatImpulse(outward*8);
+            }
+        }
         bool Blocked(Vector3 from,Vector3 to)=>Physics.Linecast(from+Vector3.up*.8f,to+Vector3.up*.8f,1,QueryTriggerInteraction.Ignore);
         void Impact(Vector3 point)
-        {if(!WaterDuel)game.Effects.Burst(point+Vector3.up*.2f,new Color(.2f,.8f,1),25);game.CameraRig.Kick(.65f);game.Effects.SkillImpact(point,new Color(.12f,.7f,1));}
+        {
+            if(!WaterDuel)game.Effects.Burst(point+Vector3.up*.2f,new Color(.2f,.8f,1),25);
+            bool heavy=WaterDuel && Skill is DeepFishSkill.TidalCharge or DeepFishSkill.RiptideRush or DeepFishSkill.WakeChase
+                or DeepFishSkill.BellySlam or DeepFishSkill.Breach or DeepFishSkill.Capsize;
+            game.CameraRig.Kick(.65f);game.Effects.SkillImpact(point,new Color(.12f,.7f,1),heavy);
+        }
 
         internal void CutFoam(Vector3 point,Vector3 forward,float reach)
         {
@@ -682,7 +752,7 @@ namespace TomorinTrial
             {float p=i/16f;int edge=Mathf.Min(3,(int)p);float t=p-edge;Vector3 start=edge==0?a-side:edge==1?b-side:edge==2?b+side:a+side;Vector3 end=edge==0?b-side:edge==1?b+side:edge==2?a+side:a-side;ringPoints[i]=Vector3.Lerp(start,end,t);}
             warning.SetPositions(ringPoints);warning.startColor=warning.endColor=tint;warning.enabled=true;
         }
-        void HideWarnings(){if(warning)warning.enabled=false;if(fill)fill.enabled=false;if(sweep)sweep.enabled=false;foreach(var line in markWarnings)if(line)line.enabled=false;}
+        void HideWarnings(){if(warning)warning.enabled=false;if(fill)fill.enabled=false;foreach(var line in markWarnings)if(line)line.enabled=false;}
         public void CancelAttack()
         {if(Diving && fighter.Alive)fighter.SwimTo(origin,true);Skill=DeepFishSkill.None;age=duration=0;markCount=comboDepth=0;cooldown=.9f;HideWarnings();foreach(var h in hazards)if(h!=null)Release(h);}
         public void ResetBoss(){diveRest=undertowRest=0;lastOpener=DeepFishSkill.None;duel.Reset();Skill=DeepFishSkill.None;CancelAttack();Enraged=Frenzied=false;previousChoice=DeepFishSkill.None;reactiveCooldown=regroupTime=pursuitTime=0;waves=AttacksStarted=0;orbitSide=1;}

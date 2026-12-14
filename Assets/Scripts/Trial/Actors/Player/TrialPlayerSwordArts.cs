@@ -56,7 +56,7 @@ namespace TomorinTrial
             bool attacking=Action==FighterAction.Light || Action==FighterAction.Heavy;
             bool canCancel=attacking && ActionTime>(Action==FighterAction.Light?.055f:.075f) && (!IsDive(Combo) || swordLanded) && !AwaitingDragonLanding;
             if(Action!=FighterAction.Free && !(Action==FighterAction.Dodge && ActionTime>=.10f) && !canCancel)return false;
-            int jump=LightOnly?AirStep:Action==FighterAction.Dodge || input.Guard || weavePending?LowVault:
+            int jump=BasicAttacksOnly?AirStep:Action==FighterAction.Dodge || input.Guard || weavePending?LowVault:
                 attacking || Time.time<chainUntil?(Action==FighterAction.Heavy || Action==FighterAction.Free && chainHeavy?CloudRake:LoftingDraw):AirStep;
             if(!Spend(SwordStaminaCost(false,jump)))return false;
             var movement=MoveDirection(input);
@@ -67,6 +67,7 @@ namespace TomorinTrial
             chaseTarget=null;chaseRemaining=0;Combo=jump;attackConnected=false;
             attackGuardLatch=input.Guard;
             BeginSwordArt();
+            game.Effects.Sound("jump",transform.position);
             if(jump==AirStep)jumpDirection=movement.sqrMagnitude>.01f?movement.normalized:Vector3.zero;
             if(IsMartialMove(jump))BeginMartialArt();
             Begin(FighterAction.Light,jump==AirStep?.62f:MartialDuration(jump));
@@ -96,6 +97,7 @@ namespace TomorinTrial
 
         protected override void TickGravity(float dt)
         {
+            if(rushVelocity!=Vector3.zero){TickRushFlight(dt);return;}
             if(swordLanded)swordLandingAge+=dt;
             if(TickMartialGravity())return;
             if(Action==FighterAction.Heavy && Combo==DodgeDragon && !dodgeDragonLanded)
@@ -150,7 +152,7 @@ namespace TomorinTrial
         {swordLanded=true;airborneCombo=false;verticalSpeed=-2;swordLandingAge=0;}
         Vector3 LandingCarryVelocity=>swordHeading*landingForwardSpeed*Mathf.Exp(-swordLandingAge*20);
 
-        internal static bool IsAdvancingCut(int move)=>move is 0 or CrossDraw or LowReap or DoubleFang or EmberReturn;
+        internal static bool IsAdvancingCut(int move)=>GroundLight(move) || move==DoubleFang;
         internal static float CutStride(int move,float p)
         {
             if(move==EmberReturn)
@@ -167,10 +169,14 @@ namespace TomorinTrial
             if(Action==FighterAction.Light && IsAdvancingCut(Combo))
             {
                 swordHeading=transform.forward;
-                float stride=Combo==0?1.15f:Combo==CrossDraw?1.32f:Combo==LowReap?1.22f:Combo==EmberReturn?1.48f:1.86f;
-                if(animationRig.HasDualBlades)
-                    stride=Combo==0?.95f:Combo==CrossDraw?1.25f:Combo==LowReap?1.1f:1.5f;
+                float stride=Combo switch {0=>1.6f,CrossDraw=>1.3f,LowReap=>1.5f,EmberReturn=>1.7f,TwinFinish=>2,16=>1.05f,_=>1.86f};
                 AdvanceSword(swordHeading,stride,CutStride(Combo,Progress));
+                return true;
+            }
+            if(Action==FighterAction.Heavy && GroundHeavy(Combo))
+            {
+                float distance=Combo switch {ChaseRoll=>3.6f,FlowingSweep=>1.2f,15=>.85f,19 or MountainBreak=>1.85f,_=>1.45f};
+                MoveSwordDistance(swordHeading,distance,.035f,Combo==ChaseRoll?.43f:.33f);
                 return true;
             }
             if(Combo==MirrorPrismStrike)return true;
@@ -299,7 +305,7 @@ namespace TomorinTrial
             {
                 swordMotionCues|=64;
                 string sound=animationRig.HasDualBlades && Combo==CrossDraw?"cutRise":
-                    animationRig.HasDualBlades && Combo==EmberReturn?"cutHeavy":TrialEffects.MoveSoundKey(Combo,false);
+                    TrialEffects.MoveSoundKey(Combo,false);
                 game.Effects.Sound(sound,transform.position,Combo==LowReap?.82f:.90f);
             }
             if(Action==FighterAction.Heavy && (Combo==0 || Combo==18 || Combo==19) && Progress>=.19f && (swordMotionCues&64)==0)
@@ -331,7 +337,7 @@ namespace TomorinTrial
                 swordEmissions++;
                 Vector3 origin=transform.position+Vector3.up*.95f+transform.forward*.6f;
                 // Aim toward the target's torso from the actual airborne launch point.
-                var target=Locked?LockTarget:game.NearestOpponent(this,18);
+                var target=Locked?LockTarget:null;
                 Vector3 aim=target?target.transform.position+Vector3.up-origin:transform.forward-Vector3.up*.22f;
                 if(Vector3.Angle(transform.forward,Vector3.ProjectOnPlane(aim,Vector3.up))>65)aim=transform.forward-Vector3.up*.22f;
                 LaunchSword(TrialCombatCue.CrimsonBlade,origin,aim.normalized,35,20);
@@ -377,7 +383,7 @@ namespace TomorinTrial
                 float yaw=Combo==GuardBloom?(index-1)*16:0;
                 Vector3 direction=Quaternion.AngleAxis(yaw,Vector3.up)*swordHeading;
                 Vector3 origin=transform.position+Vector3.up+direction*.65f;
-                var target=Locked?LockTarget:game.NearestOpponent(this,18);
+                var target=Locked?LockTarget:null;
                 if(target && Combo!=GuardBloom)
                 {
                     Vector3 aim=target.transform.position+Vector3.up-origin;
@@ -502,9 +508,9 @@ namespace TomorinTrial
             if(finisherMoveId.HasValue && TryFinishGuard(enemy,finisherMoveId.Value))return true;
             flowing|=SwordGuardReturning;
             bool contactOnly=!flowing && IsSecondaryLightContact(lightMove??CurrentLightMove);
-            float stop=finish?.12f:Combo==DoubleFang && swordEmissions==2 && !lightMove.HasValue?.095f:.065f;
+            float stop=finish?.052f:Combo==DoubleFang && swordEmissions==2 && !lightMove.HasValue?.032f:.012f;
             if(!flowing && !contactOnly)HoldCombat(stop);
-            if(!(enemy is TrialEnemy boss && boss.ResolveActive))enemy.HoldCombat(finish?.13f:.075f);
+            if(!(enemy is TrialEnemy boss && boss.ResolveActive))enemy.HoldCombat(finish?.085f:.038f);
             EmitCombat(flowing?TrialCombatCue.SwordFlowHit:!enemy.Alive?TrialCombatCue.Kill:finish?TrialCombatCue.FinisherHit:TrialCombatCue.Hit,enemy.transform.position+Vector3.up,contactOnly,stop);
             return true;
         }

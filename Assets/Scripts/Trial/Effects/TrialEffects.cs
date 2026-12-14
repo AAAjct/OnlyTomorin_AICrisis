@@ -107,9 +107,11 @@ namespace TomorinTrial
             bool boss=key=="warning" || key=="terraceBell" || key=="tideCharge" || key=="tideImpact" || key=="bubbleCast" || key=="bubblePop" || key=="heavy";
             bool clash=key=="parry" || key=="block" || key=="counter";
             bool attack=ComboAudioSet.Contains(key) || key=="swing" || key=="hit" || key=="impactHeavy" || key=="finish" || key=="charge" || key=="landing";
+            // Keep movement and release sounds off the reserved warning sources.
             var source=sources[boss?10+nextWarningSource++%4:nextSource++%10];
+            boss|=key.StartsWith("boss",System.StringComparison.Ordinal);
             float gain=TrialPreferences.AudioLevel(0)*(boss?TrialPreferences.AudioLevel(3):clash?TrialPreferences.AudioLevel(2):attack?TrialPreferences.AudioLevel(1):1);
-            source.volume=(boss?.92f:key=="block"?.82f:key=="footstep"?.24f:.62f)*gain;source.priority=boss?24:128;
+            source.volume=(boss?.92f:key=="block"?.82f:key is "footstep" or "sprint"?.24f:.62f)*gain;source.priority=boss?24:128;
             source.spatialBlend=boss?.18f:.65f;source.minDistance=boss?8:2;source.maxDistance=boss?45:24;
             if(attack){pitch*=.975f+(float)audioRandom.NextDouble()*.05f;source.volume*=.96f+(float)audioRandom.NextDouble()*.08f;}
             source.transform.position=point;source.pitch=pitch;source.Stop();source.clip=clip;source.Play();
@@ -156,7 +158,7 @@ namespace TomorinTrial
             if(PlayImpactCue(value,localPlayer))return;
             if(value.cue==TrialCombatCue.Parry)
             {
-                Vector3 contact=value.position+value.forward*.8f+Vector3.up;
+                Vector3 contact=value.position+value.forward.normalized*.7f+Vector3.up*1.28f;
                 PlayParryVisuals(contact,value.forward,value.player,localPlayer);
                 Sound("parry",value.position,.86f);Sound("impactHeavy",value.position,.68f);
                 if(localPlayer){game.CameraRig.BladeClash();HitStop(.12f);Rumble(.8f,1,.19f);game.Hud.Notify("完美格挡 · 下一击强化",1.5f);}
@@ -164,10 +166,14 @@ namespace TomorinTrial
             else if(value.cue is TrialCombatCue.Block or TrialCombatCue.PerfectBlock)
             {
                 Vector3 direction=Vector3.ProjectOnPlane(value.forward,Vector3.up).normalized;
-                Vector3 center=value.position+Vector3.up;
-                Vector3 contact=center+direction*.65f;
+                Vector3 contact=value.position+direction*.7f+Vector3.up*1.28f;
                 Sound("block",contact);
-                CutImpact(new TrialCombatEvent{position=contact,forward=direction,player=value.player},value.cue==TrialCombatCue.PerfectBlock,false);
+                if(value.cue==TrialCombatCue.PerfectBlock)PlayParryVisuals(contact,direction,value.player,localPlayer);
+                else
+                {
+                    Burst(contact,new Color(1,.63f,.30f),10);
+                    TerraceClashSparks(contact,direction,false,false);
+                }
                 if(localPlayer)
                 {
                     game.CameraRig.Kick(.18f);HitStop(.025f);
@@ -184,7 +190,8 @@ namespace TomorinTrial
         }
         void PlayParryVisuals(Vector3 contact,Vector3 forward,int player,bool localPlayer)
         {
-            CutImpact(new TrialCombatEvent{position=contact,forward=forward,player=player},true,true);
+            ParryRing(contact,forward);
+            CutImpact(new TrialCombatEvent{cue=TrialCombatCue.Parry,position=contact,forward=forward,player=player},true,false);
             PressureBurst(contact,forward,1.85f);
             if(localPlayer && !InkMainMenu.ReducedMotion)game.Hud.Flash(new Color(.72f,.86f,1,.085f));
         }

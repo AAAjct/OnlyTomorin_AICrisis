@@ -9,13 +9,34 @@ namespace TomorinTrial
         readonly List<BoxCollider> toppledColliders=new();
         MeshCollider streetCollider;
         Mesh originalStreet,cutStreet;
-        Vector3[] streetVertices;
-        int[] streetIndices;
-        bool collisionDirty;
+        GameObject propCells;
+        readonly List<Vector3> cutVertices=new();
+        readonly List<Color32> cutColors=new();
+        readonly List<int> cutIndices=new();
+
+        readonly Vector3[] polygon=new Vector3[4];
+        readonly List<(Vector3 a,Vector3 b)> edges=new();
+        readonly List<Vector3> contour=new();
+
+        void PrepareCutPieces()
+        {
+            for(int i=0;i<32;i++)
+            {
+                var piece=new GameObject("Market fragment"){layer=2};
+                piece.SetActive(false);
+                piece.transform.SetParent(transform,false);
+                var filter=piece.AddComponent<MeshFilter>();
+                filter.sharedMesh=new Mesh();
+                piece.AddComponent<MeshRenderer>();
+                piece.AddComponent<BoxCollider>();
+                piece.AddComponent<Rigidbody>();
+                cutPieces.Enqueue(filter);
+            }
+        }
 
         bool SplitProp(MarketBatch batch,int item,Bounds box,Vector3 motion,Vector3 from,Vector3 blade,bool dropped)
         {
-            if(batch.wood || !batch.fruit && box.size.y>.36f)RemovePropCollision(box);
+            if(batch.wood || !batch.fruit && box.size.y>.36f)RemovePropCollision(batch,item,box);
             var part=batch.source.GetSubMesh(item);
             var matrix=batch.filter.transform.localToWorldMatrix;
             var material=batch.filter.GetComponent<MeshRenderer>().sharedMaterial;
@@ -37,6 +58,7 @@ namespace TomorinTrial
                 {
                     float distance=Vector3.Dot(Point(j),plane)-offset;
                     low=Mathf.Min(low,distance);high=Mathf.Max(high,distance);
+                    if(crossed && low<=-.004f && high>=.004f)break;
                     if(crossed || (j-part.indexStart)%3!=0)continue;
                     // The box can be grazed without the finite blade touching the skin.
                     var a=Point(j);
@@ -51,17 +73,15 @@ namespace TomorinTrial
                 }
                 if(!crossed || low>-.004f || high<.004f)return false;
             }
-            var polygon=new Vector3[4];
             // Inner shell shares the same cut plane. Join only the rim, leaving the vessel hollow.
             const float inner=.915f;
-            var edges=new List<(Vector3 a,Vector3 b)>();
-            var contour=new List<Vector3>();
+            edges.Clear();
             bool intact=batch.wood || dropped;
             for(int side=intact?1:-1;side<=1;side+=2)
             {
                 var normal=plane*side;
-                var vertices=new List<Vector3>();
-                var colors=new List<Color32>();
+                var vertices=cutVertices;vertices.Clear();
+                var colors=cutColors;colors.Clear();
                 void Triangle(Vector3 a,Vector3 b,Vector3 c,Color32 color)
                 {
                     if(Vector3.Cross(b-a,c-a).sqrMagnitude<1e-14f)return;
@@ -152,19 +172,25 @@ namespace TomorinTrial
                     }
                 }
                 if(vertices.Count<12)continue;
-                var mesh=new Mesh{name=dropped?"Fallen tableware":batch.fruit?"Split fruit":batch.wood?"Toppled furniture":"Split pottery"};
-                var triangles=new int[vertices.Count];
-                for(int j=0;j<triangles.Length;j++)triangles[j]=j;
-                mesh.SetVertices(vertices);mesh.SetColors(colors);mesh.SetTriangles(triangles,0);mesh.RecalculateNormals();
-                var piece=new GameObject(mesh.name){layer=2};
-                piece.transform.SetParent(transform,false);
-                piece.transform.position=box.center+normal*.014f;
-                var filter=piece.AddComponent<MeshFilter>();
-                filter.sharedMesh=mesh;
-                piece.AddComponent<MeshRenderer>().sharedMaterial=material;
-                var hull=piece.AddComponent<MeshCollider>();
-                hull.convex=true;hull.sharedMesh=mesh;
-                var body=piece.AddComponent<Rigidbody>();
+                var filter=cutPieces.Dequeue();
+                cutPieces.Enqueue(filter);
+                var piece=filter.gameObject;
+                piece.SetActive(false);
+                foreach(Transform child in piece.transform){child.gameObject.SetActive(false);Destroy(child.gameObject);}
+                piece.name=dropped?"Fallen tableware":batch.fruit?"Split fruit":batch.wood?"Toppled furniture":"Split pottery";
+                var mesh=filter.sharedMesh;
+                mesh.Clear();
+                while(cutIndices.Count<vertices.Count)cutIndices.Add(cutIndices.Count);
+                mesh.SetVertices(vertices);mesh.SetColors(colors);mesh.SetTriangles(cutIndices,0,vertices.Count,0);mesh.RecalculateNormals();
+                piece.transform.SetPositionAndRotation(box.center+normal*.014f,Quaternion.identity);
+                piece.GetComponent<MeshRenderer>().sharedMaterial=material;
+                // Avoid cooking a convex mesh for each short-lived fragment.
+                var hull=piece.GetComponent<BoxCollider>();
+                hull.center=mesh.bounds.center;
+                hull.size=mesh.bounds.size*(intact?.95f:.77f);
+                piece.SetActive(true);
+                var body=piece.GetComponent<Rigidbody>();
+                body.maxAngularVelocity=batch.wood?10:7;
                 body.mass=Mathf.Clamp(box.size.x*box.size.y*box.size.z*(batch.wood?18:9),.12f,7);
                 body.maxDepenetrationVelocity=2;
                 body.linearVelocity=motion*1.35f+normal*1.15f+Vector3.up*1.2f;
@@ -174,7 +200,6 @@ namespace TomorinTrial
                     var push=Vector3.ProjectOnPlane(motion,Vector3.up).normalized;
                     if(push==Vector3.zero)push=Vector3.forward;
                     body.linearVelocity=push*2.8f;
-                    body.maxAngularVelocity=10;
                     body.angularVelocity=Vector3.Cross(Vector3.up,push)*8.5f;
                 }
                 if(dropped)
@@ -183,8 +208,6 @@ namespace TomorinTrial
                     body.angularVelocity=Vector3.Cross(Vector3.up,motion)*4;
                 }
                 if(batch.reeds && side==1)DropPlant(batch,item,filter);
-                while(cutPieces.Count>=32)RemovePiece();
-                cutPieces.Enqueue(filter);
             }
             return true;
         }
@@ -197,8 +220,10 @@ namespace TomorinTrial
             Destroy(piece.gameObject);
         }
 
-        void RemovePropCollision(Bounds bounds)
+        void RemovePropCollision(MarketBatch batch,int item,Bounds bounds)
         {
+            if(batch.cells?[item] is { } cells)
+                foreach(var cell in cells)cell.enabled=false;
             // Some tea tables also have a standalone movement box outside the street grid.
             foreach(var box in Physics.OverlapBox(bounds.center,bounds.extents,Quaternion.identity,1,QueryTriggerInteraction.Ignore))
             {
@@ -207,36 +232,50 @@ namespace TomorinTrial
                 furniture.enabled=false;
                 toppledColliders.Add(furniture);
             }
-            if(!streetCollider)
-            {
-                foreach(var c in game.World.Root.GetComponentsInChildren<MeshCollider>())
-                    if(c.sharedMesh && c.sharedMesh.name=="MarketCollision"){streetCollider=c;break;}
-                if(!streetCollider)return;
-                originalStreet=streetCollider.sharedMesh;
-                streetVertices=originalStreet.vertices;
-                streetIndices=originalStreet.triangles;
-            }
-            // Only the prefix contains five-quad boxes. The remaining triangles are detailed scenery.
-            bounds.Expand(new Vector3(.16f,.12f,.16f));
-            for(int j=0;j+29<streetIndices.Length;j+=30)
-            {
-                if(streetIndices[j]<0)continue;
-                int start=j/30*20;
-                if(streetIndices[j]!=start || streetIndices[j+29]!=start+19)break;
-                var cell=new Bounds(streetVertices[start],Vector3.zero);
-                for(int k=1;k<20;k++)cell.Encapsulate(streetVertices[start+k]);
-                if(!bounds.Contains(cell.center) || cell.max.y>bounds.max.y+.25f)continue;
-                System.Array.Fill(streetIndices,-1,j,30);
-                collisionDirty=true;
-            }
         }
 
-        void RebuildMarketCollision()
+        // Split only removable grid cells out of the static street mesh once, before gameplay.
+        void PrepareMarketCollision()
         {
-            if(!cutStreet)cutStreet=Instantiate(originalStreet);
-            cutStreet.triangles=System.Array.FindAll(streetIndices,i=>i>=0);
+            foreach(var c in game.World.Root.GetComponentsInChildren<MeshCollider>())
+                if(c.sharedMesh && c.sharedMesh.name=="MarketCollision"){streetCollider=c;break;}
+            if(!streetCollider)return;
+            originalStreet=streetCollider.sharedMesh;
+            var vertices=originalStreet.vertices;
+            var indices=originalStreet.triangles;
+            propCells=new GameObject(streetCollider.name);
+            propCells.transform.SetParent(streetCollider.transform,false);
+            // Only the prefix contains five-quad boxes. Leave detailed scenery intact.
+            for(int j=0;j+29<indices.Length;j+=30)
+            {
+                int start=j/30*20;
+                if(indices[j]!=start || indices[j+29]!=start+19)break;
+                var cell=new Bounds(vertices[start],Vector3.zero);
+                for(int k=1;k<20;k++)cell.Encapsulate(vertices[start+k]);
+                BoxCollider collider=null;
+                foreach(var batch in market)
+                {
+                    if(batch.fruit || batch.area.SqrDistance(cell.center)>.02f)continue;
+                    for(int i=0;i<batch.items.Length;i++)
+                    {
+                        var bounds=batch.items[i];
+                        if(!batch.wood && bounds.size.y<=.36f)continue;
+                        bounds.Expand(new Vector3(.16f,.12f,.16f));
+                        if(!bounds.Contains(cell.center) || cell.max.y>bounds.max.y+.25f)continue;
+                        if(!collider)
+                        {
+                            collider=propCells.AddComponent<BoxCollider>();
+                            collider.center=cell.center;collider.size=cell.size;
+                            System.Array.Fill(indices,-1,j,30);
+                        }
+                        batch.cells??=new List<BoxCollider>[batch.items.Length];
+                        (batch.cells[i]??=new()).Add(collider);
+                    }
+                }
+            }
+            cutStreet=Instantiate(originalStreet);
+            cutStreet.triangles=System.Array.FindAll(indices,i=>i>=0);
             streetCollider.sharedMesh=cutStreet;
-            collisionDirty=false;
         }
 
         void ResetCutPieces()
@@ -246,7 +285,8 @@ namespace TomorinTrial
             toppledColliders.Clear();
             if(streetCollider)streetCollider.sharedMesh=originalStreet;
             if(cutStreet)Destroy(cutStreet);
-            streetCollider=null;streetIndices=null;streetVertices=null;collisionDirty=false;
+            if(propCells){propCells.SetActive(false);Destroy(propCells);}
+            streetCollider=null;
         }
     }
 }

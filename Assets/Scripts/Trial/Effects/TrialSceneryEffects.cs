@@ -12,6 +12,7 @@ namespace TomorinTrial
             public MeshFilter filter;
             public Mesh original,source,instance;
             public MeshFilter reeds;
+            public Renderer fruitStems;
             public Mesh originalReeds,remainingReeds;
             public Mesh[] plants;
             public Bounds area;
@@ -19,12 +20,14 @@ namespace TomorinTrial
             public Vector3[] vertices;
             public Color32[] tint;
             public Bounds[] items;
+            public List<BoxCollider>[] cells;
             public int[] indices;
             public Color32[] colors;
         }
 
         readonly List<MarketBatch> market=new();
-        ParticleSystem chips;
+        ParticleSystem chips,relicFragments;
+        Material relicImpact;
         Mesh chipMesh;
         readonly LineRenderer[] scars=new LineRenderer[16];
         int nextScar;
@@ -71,7 +74,10 @@ namespace TomorinTrial
                     (sources??=Resources.LoadAll<Mesh>("Trial/Models/MarketProps"));
                 var source=System.Array.Find(meshes,x=>x.name==id || id=="Fair_Ceramic" && x.name=="MarketProps" ||
                     id=="Inn_Wood" && x.name=="MarketWood" || id=="Quay_Wicker" && x.name=="MarketBaskets");
-                if(!source || filter.sharedMesh.vertexCount!=source.vertexCount)continue;
+                bool harvest=id=="Harvest_Fruit";
+                // The basket apples and their stems are separate FBX meshes. Each physics submesh includes both.
+                if(harvest)source=Resources.Load<Mesh>("Trial/Models/Harvest_Fruit");
+                if(!source || !harvest && filter.sharedMesh.vertexCount!=source.vertexCount)continue;
                 var colors=source.colors32;
                 // The last submesh of each wood or wicker batch holds the fixed pieces.
                 var bounds=new Bounds[source.subMeshCount-(wood?1:0)];
@@ -89,6 +95,7 @@ namespace TomorinTrial
                 }
                 var batch=new MarketBatch{filter=filter,original=filter.sharedMesh,fruit=fruit,wood=wood,
                     source=source,items=bounds,area=filter.GetComponent<Renderer>().bounds,colors=tints};
+                if(harvest)batch.fruitStems=filter.transform.parent.Find("Harvest_Bark").GetComponent<Renderer>();
                 market.Add(batch);
                 if(!id.EndsWith("_Ceramic") || !(id.StartsWith("Yard") || id=="Vendors_Ceramic"))continue;
                 plants??=Resources.LoadAll<Mesh>("Trial/Models/MarketPlants");
@@ -98,6 +105,7 @@ namespace TomorinTrial
                 batch.plants=new Mesh[bounds.Length];
                 for(int i=0;i<bounds.Length;i++)batch.plants[i]=System.Array.Find(plants,m=>m.name==reed+"_"+(i+1));
             }
+            if(market.Count>0){PrepareMarketCollision();PrepareCutPieces();}
         }
 
         internal void ResetScenery()
@@ -116,11 +124,12 @@ namespace TomorinTrial
                     Destroy(batch.remainingReeds);
                 }
                 if(!batch.instance)continue;
+                if(batch.fruitStems)batch.fruitStems.enabled=true;
                 if(batch.filter)batch.filter.sharedMesh=batch.original;
                 Destroy(batch.instance);
             }
             market.Clear();
-            if(litter)
+            if(litter && leafWind!=null)
             {
                 System.Array.Clear(headings,0,headings.Length);
                 leafWind.SetVectorArray("_LeafHeading",headings);
@@ -133,29 +142,49 @@ namespace TomorinTrial
             Shader.SetGlobalInteger("_TownCutCount",0);
             foreach(var line in scars)if(line)line.enabled=false;
             if(chips)chips.Clear();
+            if(relicFragments)relicFragments.Clear();
         }
 
-        internal bool BreakMarket(Vector3 from,Vector3 to,Vector3 travel,Bounds? support=null)
+        internal bool BreakMarket(Vector3 from,Vector3 to,Vector3 travel,Bounds? support=null,bool frontCut=false)
         {
             Vector3 delta=to-from;
             var ray=new Ray(from,delta);
+            float rangeSq=frontCut?4.6f:2.56f;
             bool hit=false;
             foreach(var batch in market)
             {
                 if(support.HasValue && batch.wood)continue;
-                if(batch.area.SqrDistance(from)>2.56f || !batch.filter || !batch.filter.gameObject.activeInHierarchy)continue;
+                if(batch.area.SqrDistance(from)>rangeSq || !batch.filter || !batch.filter.gameObject.activeInHierarchy)continue;
                 bool dirty=false;
                 for(int i=0;i<batch.items.Length;i++)
                 {
                     var box=batch.items[i];
-                    if(box.size==Vector3.zero || box.SqrDistance(from)>2.56f)continue;
+                    if(box.size==Vector3.zero || box.SqrDistance(from)>rangeSq)continue;
                     var shape=box;
                     if(!batch.fruit)box.Expand(batch.wood?.22f:.10f);
                     float d=0;
-                    if(support is Bounds top)
+                    var origin=from;
+                    if(frontCut)
+                    {
+                        // Sweep the forward strip at each prop's height, retaining a finite blade for mesh slicing.
+                        var offset=shape.center-from;
+                        if(shape.max.y<from.y-.95f || shape.min.y>from.y+1.15f || Vector3.Dot(offset,delta)<=0)continue;
+                        origin+=travel*Mathf.Clamp(Vector3.Dot(offset,travel),-.62f,.62f);
+                        origin.y=Mathf.Clamp(shape.center.y,from.y-.95f,from.y+1.15f);
+                        ray.origin=origin;
+                        if(!shape.IntersectRay(ray,out d) || d>delta.magnitude)continue;
+                        // Street collision boxes can protrude slightly beyond the visible prop.
+                        if(Physics.Linecast(from,ray.GetPoint(d),out var obstacle,1,QueryTriggerInteraction.Ignore) &&
+                            shape.SqrDistance(obstacle.point)>.16f*.16f)continue;
+                    }
+                    else if(support is Bounds top)
                     {
                         var bottom=shape.center-Vector3.up*shape.extents.y;
-                        if(Mathf.Abs(bottom.y-top.max.y)>.07f || top.SqrDistance(bottom)>.005f)continue;
+                        if(batch.fruitStems)
+                        {
+                            if(Mathf.Abs(shape.center.y-top.max.y)>.16f || !top.Contains(new Vector3(shape.center.x,top.center.y,shape.center.z)))continue;
+                        }
+                        else if(Mathf.Abs(bottom.y-top.max.y)>.07f || top.SqrDistance(bottom)>.005f)continue;
                     }
                     else if(!box.IntersectRay(ray,out d) || d>delta.magnitude)continue;
                     if(!batch.instance)
@@ -168,7 +197,7 @@ namespace TomorinTrial
                     batch.vertices??=batch.source.vertices;
                     batch.tint??=batch.source.colors32;
                     var motion=travel.sqrMagnitude>.00001f?travel.normalized:delta.normalized;
-                    if(!SplitProp(batch,i,shape,motion,from,delta,support.HasValue))continue;
+                    if(!SplitProp(batch,i,shape,motion,origin,delta,support.HasValue))continue;
                     batch.items[i]=default;
                     System.Array.Clear(batch.indices,part.indexStart,part.indexCount);
                     Color tint=batch.colors[i];
@@ -183,10 +212,10 @@ namespace TomorinTrial
                     dirty=hit=true;
                 }
                 if(!dirty)continue;
+                if(batch.fruitStems)batch.fruitStems.enabled=false;
                 batch.instance.SetTriangles(batch.indices,0,false);
                 batch.filter.sharedMesh=batch.instance;
             }
-            if(collisionDirty)RebuildMarketCollision();
             return hit;
         }
 
@@ -208,7 +237,49 @@ namespace TomorinTrial
             batch.reeds.sharedMesh=batch.remainingReeds;
         }
 
-        internal bool StrikeSurface(RaycastHit hit,Vector3 travel)
+        void RelicBurst(Vector3 origin,Vector3 normal,Vector3 tangent,bool ember,bool metal)
+        {
+            if(!relicFragments)
+            {
+                relicFragments=Instantiate(pool[0],transform);
+                relicFragments.name="Relic fragments";
+                var main=relicFragments.main;main.maxParticles=192;main.gravityModifier=.68f;
+                var shape=relicFragments.shape;shape.enabled=false;
+                var color=relicFragments.colorOverLifetime;color.enabled=false;
+                var size=relicFragments.sizeOverLifetime;size.enabled=true;
+                size.size=new ParticleSystem.MinMaxCurve(1,AnimationCurve.EaseInOut(0,1,1,0));
+                relicImpact=new Material(Resources.Load<Shader>("Trial/VFX/RelicImpact"));
+                relicFragments.GetComponent<ParticleSystemRenderer>().sharedMaterial=relicImpact;
+            }
+            if(!InkMainMenu.ReducedMotion)
+            {
+                contactLight.transform.position=origin+normal*.24f;
+                contactLight.color=ember?new Color(1,.09f,.06f):new Color(.12f,.5f,1);
+                lightPeak=metal?5.2f:3.8f;
+                contactLight.intensity=lightPeak;
+                lightUntil=Time.unscaledTime+.115f;
+                // Green selects the short central flare. Red and blue identify the emitting hand.
+                relicFragments.Emit(new ParticleSystem.EmitParams{position=origin,velocity=Vector3.zero,
+                    startLifetime=.14f,startSize=.88f,rotation=Random.Range(-35,35),startColor=ember?Color.yellow:Color.cyan},1);
+            }
+            var side=Vector3.Cross(normal,tangent);
+            int count=metal?52:42;
+            for(int i=0;i<count;i++)
+            {
+                bool fleck=i%3!=0;
+                var spread=Random.insideUnitCircle;
+                var drift=tangent*(spread.x+.47f)+side*spread.y*.83f;
+                var velocity=normal*Random.Range(.45f,2.15f)+drift*Random.Range(1.2f,4.1f);
+                velocity.y+=ember?1.25f:.46f;
+                relicFragments.Emit(new ParticleSystem.EmitParams{
+                    position=origin+tangent*Random.Range(-.15f,.15f),velocity=velocity,
+                    startLifetime=Random.Range(.22f,ember?.64f:.48f),
+                    startSize=fleck?Random.Range(.035f,.082f):Random.Range(.10f,.19f),
+                    startColor=ember?Color.red:Color.blue,rotation=Random.Range(0,360),angularVelocity=Random.Range(-520,520)},1);
+            }
+        }
+
+        internal bool StrikeSurface(RaycastHit hit,Vector3 travel,bool ember)
         {
             var surface=hit.collider;
             if(!surface.transform.IsChildOf(game.World.Root))return false;
@@ -226,37 +297,14 @@ namespace TomorinTrial
             Sound(wood?"woodCut":metal?"parry":"stoneClash",hit.point,.95f+(float)audioRandom.NextDouble()*.1f);
             var tangent=Vector3.ProjectOnPlane(travel,hit.normal).normalized;
             if(tangent.sqrMagnitude<.01f)tangent=Vector3.Cross(hit.normal,Mathf.Abs(hit.normal.y)>.9f?Vector3.right:Vector3.up).normalized;
-            if(wood)WoodMist(hit.point,hit.normal);
-            else
-            {
-                var side=Vector3.Cross(hit.normal,tangent);
-                var origin=hit.point+hit.normal*.105f;
-                contactLight.transform.position=origin+hit.normal*.24f;
-                lightPeak=metal?6.2f:4.6f;
-                contactLight.intensity=lightPeak;
-                lightUntil=Time.unscaledTime+.115f;
-                int count=metal?52:40;
-                for(int i=0;i<count;i++)
-                {
-                    float angle=i*2.4f+Time.time*7;
-                    bool flare=i%4==0;
-                    var fan=tangent*(.48f+Mathf.Cos(angle))+side*Mathf.Sin(angle)*.74f;
-                    hotSparks.Emit(new ParticleSystem.EmitParams{position=origin,
-                        velocity=hit.normal*(1.2f+i%4*.63f)+fan*(flare?5.3f:2.2f+i%6*.42f),
-                        startLifetime=flare?.16f:.22f+i%7*.032f,startSize=flare?.072f:.025f+i%4*.008f,
-                        startColor=flare?new Color(1,.9f,.55f):new Color(1,.32f+.08f*(i%6),.065f)},1);
-                    if(!metal && i<7)
-                        vapor.Emit(new ParticleSystem.EmitParams{position=origin,velocity=hit.normal*.55f+fan*.65f,
-                            startLifetime=.28f+i*.032f,startSize=.21f+i*.035f,rotation=i*137,
-                            startColor=new Color(.92f,.83f,.72f,.46f)},1);
-                }
-            }
+            RelicBurst(hit.point+hit.normal*.105f,hit.normal,tangent,ember,metal);
             if(town || id.Contains("树干"))
             {
                 // Project onto the visible material; the street collision grid is coarser than the walls.
                 int slot=townCutCount++%townCuts.Length;
                 townCuts[slot]=new Vector4(hit.point.x,hit.point.y,hit.point.z,wood?1:0);
                 cutAxes[slot]=tangent;
+                cutAxes[slot].w=ember?1:0;
                 cutNormals[slot]=hit.normal;
                 cutNormals[slot].w=Time.time;
                 Shader.SetGlobalVectorArray("_TownCuts",townCuts);

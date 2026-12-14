@@ -12,13 +12,17 @@ namespace TomorinTrial
         public RectTransform StickVisual;
         Vector2 stickCenter,stickHome;
         int pointer=int.MinValue;
-        UnityEngine.UI.Image surface;
+        UnityEngine.UI.Graphic surface;
         Color idleTint;
-        void Awake(){surface=GetComponent<UnityEngine.UI.Image>();if(surface)idleTint=surface.color;}
+        void Awake(){surface=GetComponent<UnityEngine.UI.Graphic>();if(surface)idleTint=surface.color;}
         public void OnPointerDown(PointerEventData e)
         {
             if(pointer!=int.MinValue)return;pointer=e.pointerId;
-            if(surface&&!Stick&&!Look)surface.color=new Color(.38f,.30f,.16f,.95f);
+            if(surface&&!Stick&&!Look)
+            {
+                surface.color=new Color(1,.82f,.47f);
+                transform.localScale=Vector3.one*.91f;
+            }
             if(Guard)Input.PressTouchGuard();
             else if(!Stick&&!Look){if(Action==2)Input.TouchHeavy=true;if(Action==1)Input.TouchLight=true;Input.PressTouch(Action);}
             if(Stick)
@@ -36,19 +40,31 @@ namespace TomorinTrial
         public void OnDrag(PointerEventData e)
         {
             if(pointer!=e.pointerId)return;
-            if(Look){Input.TouchLook+=e.delta*.13f;return;}
+            if(Look){Input.TouchLook+=e.delta*(117f/Screen.height);return;}
             if(!Stick)return;
             var rect=(RectTransform)transform;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(rect,e.position,e.pressEventCamera,out var local);
             float width=StickVisual?StickVisual.rect.width:rect.rect.width;
             var value=Vector2.ClampMagnitude((local-(StickVisual?stickCenter:rect.rect.center))/(width*.38f),1);
-            Input.TouchMove=value;
+            Input.TouchMove=value.sqrMagnitude<.0081f?Vector2.zero:value;
             // A small release margin keeps a finger near the rim from flickering sprint.
             Input.TouchSprint=value.sqrMagnitude>=(Input.TouchSprint?.85f*.85f:.95f*.95f);
             if(Knob)Knob.anchoredPosition=value*width*.30f;
         }
         public void OnPointerUp(PointerEventData e){if(pointer==e.pointerId)Release();}
-        void Release(){bool held=pointer!=int.MinValue;pointer=int.MinValue;if(surface)surface.color=idleTint;if(!Input)return;if(Guard)Input.TouchGuard=false;if(Action==2)Input.TouchHeavy=false;if(Action==1)Input.TouchLight=false;if(Stick)Input.TouchSprint=false;if(Stick)Input.TouchMove=Vector2.zero;if(Knob)Knob.anchoredPosition=Vector2.zero;if(held&&StickVisual)StickVisual.anchoredPosition=stickHome;}
+        void Release()
+        {
+            if(pointer==int.MinValue)return;
+            pointer=int.MinValue;
+            if(surface){surface.color=idleTint;transform.localScale=Vector3.one;}
+            if(Knob)Knob.anchoredPosition=Vector2.zero;
+            if(StickVisual)StickVisual.anchoredPosition=stickHome;
+            if(!Input)return;
+            if(Guard)Input.TouchGuard=false;
+            if(Action==2)Input.TouchHeavy=false;
+            if(Action==1)Input.TouchLight=false;
+            if(Stick){Input.TouchSprint=false;Input.TouchMove=Vector2.zero;}
+        }
         void OnDisable(){Release();}
         void OnApplicationFocus(bool focused){if(!focused)Release();}
     }

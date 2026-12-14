@@ -433,7 +433,8 @@ namespace TomorinTrial
         internal bool TerraceReceiveStrike(TrialFighter attacker,float posture)
         {
             if(fighter.Vulnerable || !fighter.Alive || TerraceChangingPhase || posture<=0)return false;
-            bool heavy=attacker && attacker.Action==FighterAction.Heavy;
+            bool weak=attacker is TrialPlayer {WeakHeavy:true,Action:FighterAction.Heavy};
+            bool heavy=attacker && attacker.Action==FighterAction.Heavy && !weak;
             bool light=attacker && attacker.Action==FighterAction.Light;
             if(light && attacker==terraceObserved)
             {
@@ -477,7 +478,9 @@ namespace TomorinTrial
                 HideWarnings();
             }
             bool flank=Recovering && away.sqrMagnitude>.01f && angle>=50;
-            AddTerracePosture(heavy?(flank?42:Recovering?33:22):light?(TerraceActive || TerraceLightPressure?5:8):posture*.4f);
+            float heavyPosture=flank?42:Recovering?33:22;
+            if(attacker is TrialPlayer && (heavy || weak))heavyPosture*=posture/56f;
+            AddTerracePosture(heavy || weak?heavyPosture:light?(TerraceActive || TerraceLightPressure?5:8):posture*.4f);
             return false;
         }
 
