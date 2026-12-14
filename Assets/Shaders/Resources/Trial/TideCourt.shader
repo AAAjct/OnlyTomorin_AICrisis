@@ -10,6 +10,14 @@ Shader "Tomorin/Tide Court"
     SubShader
     {
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
+        HLSLINCLUDE
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            CBUFFER_START(UnityPerMaterial)
+                half _Lantern;
+            CBUFFER_END
+            #define REVEAL_DEPTH
+            #include "Assets/Shaders/TrialReveal.hlsl"
+        ENDHLSL
         Pass
         {
             Tags { "LightMode"="UniversalForwardOnly" }
@@ -20,15 +28,11 @@ Shader "Tomorin/Tide Court"
             #pragma multi_compile_fog
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             TEXTURE2D(_Grain);
             SAMPLER(sampler_Grain);
             TEXTURE2D(_Detail); SAMPLER(sampler_Detail);
             TEXTURE2D(_Relief); SAMPLER(sampler_Relief);
-            CBUFFER_START(UnityPerMaterial)
-                half _Lantern;
-            CBUFFER_END
             struct Vertex {float3 position:POSITION; float3 normal:NORMAL; half4 color:COLOR;};
             struct Pixel {float4 clip:SV_POSITION;float3 world:TEXCOORD0;half3 normal:TEXCOORD1;half4 tint:COLOR;};
             Pixel Vert(Vertex v)
@@ -42,6 +46,7 @@ Shader "Tomorin/Tide Court"
             }
             half4 Paint(Pixel i):SV_Target
             {
+                ClipMarket(i.world,i.clip.xy);
                 half3 base=i.tint.rgb*i.tint.rgb;
                 half3 n=normalize(i.normal);
                 half3 view=GetWorldSpaceNormalizeViewDir(i.world);
@@ -69,7 +74,23 @@ Shader "Tomorin/Tide Court"
             ENDHLSL
         }
         UsePass "Universal Render Pipeline/Lit/ShadowCaster"
-        UsePass "Universal Render Pipeline/Lit/DepthOnly"
-        UsePass "Universal Render Pipeline/Lit/DepthNormals"
+        Pass
+        {
+            Tags { "LightMode"="DepthOnly" }
+            Cull Off ColorMask 0
+            HLSLPROGRAM
+            #pragma vertex RevealVert
+            #pragma fragment RevealDepth
+            ENDHLSL
+        }
+        Pass
+        {
+            Tags { "LightMode"="DepthNormalsOnly" }
+            Cull Off
+            HLSLPROGRAM
+            #pragma vertex RevealVert
+            #pragma fragment RevealDepth
+            ENDHLSL
+        }
     }
 }

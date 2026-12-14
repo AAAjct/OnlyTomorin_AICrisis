@@ -143,7 +143,7 @@ namespace TomorinTrial
                 previousPriming=urp.depthPrimingMode;
                 urp.depthPrimingMode=DepthPrimingMode.Forced;
             }
-            if(inTown)
+            if(!Frozen)
             {
                 var feet=player.transform.position;
                 Shader.SetGlobalVector(TownPlayer,new Vector4(feet.x,feet.y,feet.z,1));

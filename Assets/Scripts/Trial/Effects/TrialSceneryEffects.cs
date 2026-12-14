@@ -30,24 +30,50 @@ namespace TomorinTrial
         int nextScar;
         readonly Vector4[] townCuts=new Vector4[8],cutAxes=new Vector4[8],cutNormals=new Vector4[8];
         int townCutCount;
+        Renderer litter;
+        MaterialPropertyBlock leafWind;
+        readonly Vector4[] gusts=new Vector4[3],headings=new Vector4[3];
+        int nextGust;
+
+        internal void StirLeaves(Transform actor,bool left)
+        {
+            if(!litter)return;
+            int slot=nextGust++%gusts.Length;
+            var p=actor.position;
+            var f=actor.forward;
+            gusts[slot]=new Vector4(p.x,p.y,p.z,Time.time);
+            headings[slot]=new Vector4(f.x,f.z,left?1:-1,Time.time+1.25f);
+            leafWind.SetVectorArray("_LeafGust",gusts);
+            leafWind.SetVectorArray("_LeafHeading",headings);
+            litter.SetPropertyBlock(leafWind);
+        }
 
         void PrepareMarket()
         {
-            Mesh[] sources=null,timber=null,plants=null;
+            Mesh[] sources=null,timber=null,plants=null,baskets=null;
             foreach(var filter in game.World.Root.GetComponentsInChildren<MeshFilter>())
             {
                 if(!filter.sharedMesh)continue;
                 string id=filter.name;
+                if(id=="Litter_Leaf")
+                {
+                    litter=filter.GetComponent<Renderer>();
+                    leafWind=new MaterialPropertyBlock();
+                    litter.GetPropertyBlock(leafWind);
+                    continue;
+                }
                 bool fruit=id.EndsWith("_Fruit");
-                bool wood=id.EndsWith("_Wood");
+                bool wicker=id.EndsWith("_Wicker");
+                bool wood=id.EndsWith("_Wood") || wicker;
                 if(!wood && !fruit && !id.EndsWith("_Ceramic"))continue;
-                var meshes=wood?(timber??=Resources.LoadAll<Mesh>("Trial/Models/MarketWood")):
+                var meshes=wicker?(baskets??=Resources.LoadAll<Mesh>("Trial/Models/MarketBaskets")):
+                    wood?(timber??=Resources.LoadAll<Mesh>("Trial/Models/MarketWood")):
                     (sources??=Resources.LoadAll<Mesh>("Trial/Models/MarketProps"));
                 var source=System.Array.Find(meshes,x=>x.name==id || id=="Fair_Ceramic" && x.name=="MarketProps" ||
-                    id=="Inn_Wood" && x.name=="MarketWood");
+                    id=="Inn_Wood" && x.name=="MarketWood" || id=="Quay_Wicker" && x.name=="MarketBaskets");
                 if(!source || filter.sharedMesh.vertexCount!=source.vertexCount)continue;
                 var colors=source.colors32;
-                // Timber's final submesh holds the building and other fixed pieces.
+                // The last submesh of each wood or wicker batch holds the fixed pieces.
                 var bounds=new Bounds[source.subMeshCount-(wood?1:0)];
                 var tints=new Color32[bounds.Length];
                 var matrix=filter.transform.localToWorldMatrix;
@@ -94,6 +120,14 @@ namespace TomorinTrial
                 Destroy(batch.instance);
             }
             market.Clear();
+            if(litter)
+            {
+                System.Array.Clear(headings,0,headings.Length);
+                leafWind.SetVectorArray("_LeafHeading",headings);
+                litter.SetPropertyBlock(leafWind);
+            }
+            litter=null;
+            nextGust=0;
             ResetCutPieces();
             townCutCount=0;
             Shader.SetGlobalInteger("_TownCutCount",0);
@@ -184,7 +218,7 @@ namespace TomorinTrial
             // use wood, masonry walls use stone. Exclude the map perimeter.
             var size=surface.bounds.size;
             bool town=id=="碰撞" || id=="街巷物件碰撞";
-            if(town && (size.x>80 || size.z>80) && size.y>3)return false;
+            if(surface is BoxCollider && town && (size.x>80 || size.z>80) && size.y>3)return false;
             bool wood=id.Contains("树干") || id.Contains("Bark") || id.Contains("Wood") || id.Contains("木") ||
                 town && size.y>.85f && (size.y<1.65f || size.x<.6f && size.z<.6f);
             bool metal=id.Contains("Bronze") || id.Contains("Metal") || id.Contains("钟");
@@ -196,20 +230,25 @@ namespace TomorinTrial
             else
             {
                 var side=Vector3.Cross(hit.normal,tangent);
-                var origin=hit.point+hit.normal*.045f;
+                var origin=hit.point+hit.normal*.105f;
                 contactLight.transform.position=origin+hit.normal*.24f;
-                lightPeak=metal?5.4f:3.6f;
+                lightPeak=metal?6.2f:4.6f;
                 contactLight.intensity=lightPeak;
                 lightUntil=Time.unscaledTime+.115f;
-                for(int i=0;i<(metal?42:28);i++)
+                int count=metal?52:40;
+                for(int i=0;i<count;i++)
                 {
                     float angle=i*2.4f+Time.time*7;
-                    bool flare=i%5==0;
+                    bool flare=i%4==0;
                     var fan=tangent*(.48f+Mathf.Cos(angle))+side*Mathf.Sin(angle)*.74f;
                     hotSparks.Emit(new ParticleSystem.EmitParams{position=origin,
                         velocity=hit.normal*(1.2f+i%4*.63f)+fan*(flare?5.3f:2.2f+i%6*.42f),
-                        startLifetime=flare?.12f:.19f+i%7*.032f,startSize=flare?.057f:.018f+i%4*.006f,
+                        startLifetime=flare?.16f:.22f+i%7*.032f,startSize=flare?.072f:.025f+i%4*.008f,
                         startColor=flare?new Color(1,.9f,.55f):new Color(1,.32f+.08f*(i%6),.065f)},1);
+                    if(!metal && i<7)
+                        vapor.Emit(new ParticleSystem.EmitParams{position=origin,velocity=hit.normal*.55f+fan*.65f,
+                            startLifetime=.28f+i*.032f,startSize=.21f+i*.035f,rotation=i*137,
+                            startColor=new Color(.92f,.83f,.72f,.46f)},1);
                 }
             }
             if(town || id.Contains("树干"))
@@ -219,6 +258,7 @@ namespace TomorinTrial
                 townCuts[slot]=new Vector4(hit.point.x,hit.point.y,hit.point.z,wood?1:0);
                 cutAxes[slot]=tangent;
                 cutNormals[slot]=hit.normal;
+                cutNormals[slot].w=Time.time;
                 Shader.SetGlobalVectorArray("_TownCuts",townCuts);
                 Shader.SetGlobalVectorArray("_TownCutAxes",cutAxes);
                 Shader.SetGlobalVectorArray("_TownCutNormals",cutNormals);

@@ -287,10 +287,16 @@ namespace TomorinTrial
             }
             foreach(var part in model.GetComponentsInChildren<MeshFilter>())
             {
-                if(part.name.StartsWith("Lane") || part.name.StartsWith("Paving") || part.name=="Litter_Leaf")continue;
+                if(part.name.StartsWith("Lane") || part.name.StartsWith("Paving"))continue;
                 // Rainwash and Foliage derive their lighting without tangent data.
                 part.sharedMesh.tangents=null;
                 SetOcclusionAnchors(part.sharedMesh);
+                if(part.name=="Litter_Leaf")
+                {
+                    var bounds=part.sharedMesh.bounds;
+                    bounds.Expand(.036f);
+                    part.sharedMesh.bounds=bounds;
+                }
                 if(part.name.EndsWith("_Roof"))PartitionRoof(part);
             }
         }

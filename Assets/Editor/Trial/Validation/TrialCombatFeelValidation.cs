@@ -55,10 +55,12 @@ namespace TomorinTrial.Editor
 
                 player.Restore(new Vector3(0,0,-21));game.CameraRig.Snap();
                 Check(player.Stamina==player.MaxStamina && player.MaxStamina>=420,"Restoring a player refills the increased stamina pool");
+                var openView=game.CameraRig.transform.position;
                 cameraWall=GameObject.CreatePrimitive(PrimitiveType.Cube);cameraWall.name="Temporary camera collision test";
                 cameraWall.transform.position=player.transform.position+new Vector3(0,1.1f,-.8f);cameraWall.transform.localScale=new Vector3(4,4,.2f);Physics.SyncTransforms();
                 game.CameraRig.Snap();yield return .06f;
-                Check(player.GetComponentsInChildren<Renderer>().Any(r=>r.forceRenderingOff),"Camera proximity hides only the local model before the near plane enters its body");
+                Check(Vector3.Distance(openView,game.CameraRig.transform.position)<.1f &&
+                    player.GetComponentsInChildren<Renderer>().All(r=>!r.forceRenderingOff),"A close wall preserves the orbit and local model");
                 UnityEngine.Object.DestroyImmediate(cameraWall);cameraWall=null;Physics.SyncTransforms();game.CameraRig.Snap();yield return .12f;
                 Check(player.GetComponentsInChildren<Renderer>().All(r=>!r.forceRenderingOff),"Local model visibility returns after camera clearance");
                 var guardEnemy=game.Enemies[0];guardEnemy.ReceiveHit(player,40,15);

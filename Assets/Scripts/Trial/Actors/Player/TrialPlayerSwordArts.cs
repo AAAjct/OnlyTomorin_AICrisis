@@ -16,7 +16,6 @@ namespace TomorinTrial
         public float SwordLandingBlend=>swordLanded?Mathf.SmoothStep(0,1,swordLandingAge/.14f):0;
         public bool LandingSakuraFlow=>landingSakuraFlow;
         float launchFloor,launchHeight=2.15f;
-        public float JumpHeightAboveFloor=>airborneCombo && Combo==AirStep?Mathf.Max(0,transform.position.y-launchFloor):0;
         Vector3 reboundDirection,jumpDirection;
         int swordEmissions;
         Vector3 swordStart;

@@ -91,8 +91,12 @@ namespace TomorinTrial
                 float f=i/(float)steps;
                 var from=Vector3.Lerp(previousGrip,grip,f);
                 var to=Vector3.Lerp(previousTip,tip,f);
-                if(scenery.BreakMarket(from,to,travel))struckSurface=true;
+                scenery.BreakMarket(from,to,travel);
                 if(struckSurface)continue;
+                // At point-blank range the entire animated grip may already be behind the surface.
+                var chest=transform.position+Vector3.up;
+                if(Physics.Linecast(chest,from,out var near,1,QueryTriggerInteraction.Ignore) && scenery.StrikeSurface(near,travel))
+                {struckSurface=true;continue;}
                 int n=Physics.SphereCastNonAlloc(from,.055f,(to-from).normalized,surfaceHits,Vector3.Distance(from,to),1,QueryTriggerInteraction.Ignore);
                 for(int j=0;j<n;j++)
                     if(surfaceHits[j].distance>0 && scenery.StrikeSurface(surfaceHits[j],travel))
@@ -200,6 +204,7 @@ namespace TomorinTrial
                     cutStart=now;
                     cutProgress=0;
                     bool ember=lastCut==offhandWeapon;
+                    if(scenery)scenery.StirLeaves(transform,ember);
                     float tilt=player.Combo switch
                     {
                         0=>26,TrialPlayer.CrossDraw=>24,TrialPlayer.LowReap=>-3,TrialPlayer.EmberReturn=>-22,_=>ember?17:-17
@@ -219,16 +224,21 @@ namespace TomorinTrial
             cutMaterial.SetFloat("_Fade",fade);
             // Limit the visible arc along each spoke, including during its fade-out.
             var ribbon=cutRenderer.transform;
-            cutLimits[0]=Vector2.right;
+            cutLimits[0]=Vector2.zero;
             for(int i=1;i<cutSpokes.Length;i++)
             {
                 var spoke=ribbon.TransformVector(cutSpokes[i]);
                 float length=spoke.magnitude;
                 float limit=length;
                 if(Physics.Raycast(ribbon.position,spoke,out var hit,length,1,QueryTriggerInteraction.Ignore))
-                    limit=Mathf.Max(.01f,hit.distance-.08f);
-                // Interpolated clearance reaches zero exactly at the contact radius.
-                cutLimits[i]=new Vector2(1-length/limit,0);
+                {
+                    float facing=Mathf.Max(.3f,-Vector3.Dot(hit.normal,spoke/length));
+                    limit=Mathf.Max(.04f,hit.distance-.105f/facing);
+                    // Catch the advancing arc even when a fast animation skips the contact pose.
+                    if(!struckSurface && scenery && hit.distance<=1.68f && i==1+CutSegments/2 && cutProgress<.5f && sweep>=.5f)
+                        struckSurface=scenery.StrikeSurface(hit,ribbon.right*(lastCut==offhandWeapon?1:-1));
+                }
+                cutLimits[i]=new Vector2(length/limit,0);
             }
             cutMesh.uv=cutLimits;
             if(scenery && sweep>cutProgress)
@@ -243,8 +253,8 @@ namespace TomorinTrial
                     var radial=new Vector3(sign*Mathf.Cos(angle),Mathf.Sin(angle),0);
                     var tangent=new Vector3(-sign*radial.y,sign*radial.x,0);
                     float width=.19f*Mathf.Sin(t*Mathf.PI);
-                    if(scenery.BreakMarket(ribbon.TransformPoint(radial*(1.68f-width)),
-                        ribbon.TransformPoint(radial*1.68f),ribbon.TransformDirection(tangent)))struckSurface=true;
+                    scenery.BreakMarket(ribbon.TransformPoint(radial*(1.68f-width)),
+                        ribbon.TransformPoint(radial*1.68f),ribbon.TransformDirection(tangent));
                 }
                 cutProgress=sweep;
             }

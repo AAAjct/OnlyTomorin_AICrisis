@@ -38,12 +38,15 @@ Shader "Trial/RelicCut"
                 float t=atan2(max(.001,p.y),lerp(p.x,-p.x,_Ember))/PI;
                 t=saturate((t-.055)/.89);
                 float taper=saturate(sin(PI*t));
-                float d=1.68-length(p);
+                // Bend the bright edge along the wall instead of losing it behind the surface.
+                float r=length(p);
+                float radius=min(1.68,r/max(.001,i.clearance));
+                float d=radius-r;
                 float aa=clamp(fwidth(d),.005,.04);
-                float width=.19*taper;
+                float width=min(.19,.38*radius)*taper;
                 float body=smoothstep(-aa,aa,d)*(1-smoothstep(width*.25,width+aa,d));
                 float edge=1-smoothstep(.006,.019+aa,abs(d));
-                float fade=_Fade*smoothstep(0,.07,i.clearance)*smoothstep(0,.16,taper)*smoothstep(t,t+.18,_Sweep*1.18);
+                float fade=_Fade*smoothstep(-.035,0,d)*smoothstep(.055,.18,radius)*smoothstep(0,.16,taper)*smoothstep(t,t+.18,_Sweep*1.18);
                 half3 tint=lerp(half3(.09,.51,1.32),half3(1.44,.012,.044),_Ember);
                 half3 bevel=lerp(half3(.92,1.46,1.94),half3(1.78,.36,.18),_Ember);
                 half exposure=1-_TownBladeDim;

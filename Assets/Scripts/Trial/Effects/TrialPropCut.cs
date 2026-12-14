@@ -216,11 +216,13 @@ namespace TomorinTrial
                 streetVertices=originalStreet.vertices;
                 streetIndices=originalStreet.triangles;
             }
-            // The street collider is a grid of open-bottom boxes (five quads each).
+            // Only the prefix contains five-quad boxes. The remaining triangles are detailed scenery.
             bounds.Expand(new Vector3(.16f,.12f,.16f));
-            for(int j=0;j<streetIndices.Length;j+=30)
+            for(int j=0;j+29<streetIndices.Length;j+=30)
             {
+                if(streetIndices[j]<0)continue;
                 int start=j/30*20;
+                if(streetIndices[j]!=start || streetIndices[j+29]!=start+19)break;
                 var cell=new Bounds(streetVertices[start],Vector3.zero);
                 for(int k=1;k<20;k++)cell.Encapsulate(streetVertices[start+k]);
                 if(!bounds.Contains(cell.center) || cell.max.y>bounds.max.y+.25f)continue;
