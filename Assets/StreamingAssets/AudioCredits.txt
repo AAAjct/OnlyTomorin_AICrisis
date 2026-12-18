@@ -1,0 +1,17 @@
+Sound effects credits
+
+Water Splashes by Michel Baradari
+https://opengameart.org/content/water-splashes
+Water Sounds by Vinrax
+https://opengameart.org/content/water-sounds
+Thunder by Jerimee
+https://opengameart.org/content/thunder
+
+These recordings are licensed under Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+The game uses edited excerpts with changes to pitch, timing, filtering and layering.
+
+Additional samples by Kenney (CC0)
+https://kenney.nl/assets/impact-sounds
+https://kenney.nl/assets/rpg-audio
+https://kenney.nl/assets/interface-sounds

@@ -32,7 +32,7 @@ namespace TomorinTrial
         Quaternion transitionSword,transitionRotation;
         const float TransitionDuration=.11f;
         float activeTransitionDuration=TransitionDuration;
-        bool responsiveTransition;
+        bool responsiveTransition,renderedGuard,swordArms;
         Vector3 posedHand,posedOffhand;
         Vector3 posedRightHint,posedLeftHint;
         Transform hat;
@@ -80,12 +80,15 @@ namespace TomorinTrial
             {
                 sword.SetParent(leftHand,true);
                 if(!backSheaths)MountSheaths();
-                if(player && !cutMesh)CreateCut();
             }
             if(backSheaths)backSheaths.gameObject.SetActive(sword);
         }
 
-        public void SetWeapon(Transform sword) {weapon=sword;}
+        public void SetWeapon(Transform sword)
+        {
+            weapon=sword;
+            if(player && sword && !cutMesh)CreateCut();
+        }
         public void SetFlask(Transform value){flask=value;}
         Vector3 lastTerracePosePosition;
         float terraceSlide;
@@ -95,7 +98,11 @@ namespace TomorinTrial
         bool wasSprinting;
         void LateUpdate()
         {
-            if(fighter==null || fighter.CombatFrozen) return;
+            if(fighter is TrialEnemy held && held.Frozen && held.Alive)return;
+            if(fighter==null)return;
+            // Present the contact frame once before holding it, even when the hit crossed a frame boundary.
+            if(fighter.CombatFrozen && (!player || renderedTime==fighter.ActionTime && renderedAction==fighter.Action && renderedCombo==fighter.Combo
+                && (renderedGuard || !fighter.Guarding && player.Clash<=0)))return;
             if(Time.deltaTime<=0)return;
             if(player && player.TerraceRules)
             {
@@ -110,9 +117,11 @@ namespace TomorinTrial
             phase=Mathf.Repeat(phase+Time.deltaTime*gaitSpeed*Mathf.Clamp01(fighter.MoveBlend*2),2*Mathf.PI);
             if(player)idlePhase=Mathf.Repeat(idlePhase+Time.deltaTime*(2*Mathf.PI/IdleCycleDuration),2*Mathf.PI);
             deathPoseTime=fighter.Action==FighterAction.Dead?deathPoseTime+Time.deltaTime:0;
-            bool changed=renderedAction!=fighter.Action || renderedCombo!=fighter.Combo || fighter.ActionTime<renderedTime;
+            bool guardPose=player && fighter.Action==FighterAction.Free && (fighter.Guarding || player.Clash>0);
+            bool changed=guardPose!=renderedGuard || renderedAction!=fighter.Action || renderedCombo!=fighter.Combo || fighter.ActionTime<renderedTime;
+            renderedGuard=guardPose;
             if(changed && player && fighter.Action==FighterAction.Light)
-                takeoff=renderedAction==FighterAction.Dodge?Takeoff.Roll:
+                takeoff=renderedAction==FighterAction.Dodge && renderedCombo!=TrialPlayer.SwordStep?Takeoff.Roll:
                     wasSprinting || fighter.MoveBlend>1.1f?Takeoff.Run:fighter.MoveBlend>.08f?Takeoff.Walk:Takeoff.Idle;
             wasSprinting=player && player.Sprinting;
             if(scabbard || offhandWeapon)TickScabbard(Time.deltaTime);
@@ -121,9 +130,6 @@ namespace TomorinTrial
             else if(changed)
             {
                 jumpLanding=player && renderedAction==FighterAction.Light && renderedCombo==TrialPlayer.AirStep && fighter.Action==FighterAction.Free;
-                // A cancelled roll must not blend an inverted root through the floor.
-                if(player && renderedAction==FighterAction.Dodge && renderedCombo!=7 && fighter.Action!=FighterAction.Dodge && !IsJump(fighter.Action,fighter.Combo))
-                    Pose(FighterAction.Dodge,1,renderedCombo,0,false,phase);
                 bool attacking=fighter.Action==FighterAction.Light || fighter.Action==FighterAction.Heavy;
                 bool landingLink=TrialPlayer.IsDive(fighter.Combo) && TrialPlayer.IsAirVolleyFinisher(renderedCombo)
                     || fighter.Combo==TrialPlayer.SakuraFollowup && (TrialPlayer.IsDive(renderedCombo) || TrialPlayer.IsAirVolleyFinisher(renderedCombo));
@@ -131,11 +137,14 @@ namespace TomorinTrial
                     && !TrialPlayer.IsAerialMove(renderedCombo) && !TrialPlayer.IsAerialMove(fighter.Combo);
                 responsiveTransition=attacking && (player && fighter.Combo==0 || groundChain || landingLink || renderedAction==FighterAction.Dodge || fighter.Combo==TrialPlayer.RollThrust || fighter.Combo==TrialPlayer.RollFlash || fighter.Combo==TrialPlayer.SpiralSword || fighter.Combo==TrialPlayer.SwordGuardReturn);
                 if(IsJump(fighter.Action,fighter.Combo))responsiveTransition=false;
-                bool linkedDance=offhandWeapon && groundChain && fighter.Action==FighterAction.Light
-                    && TrialPlayer.IsAdvancingCut(fighter.Combo) && TrialPlayer.IsAdvancingCut(renderedCombo);
-                activeTransitionDuration=jumpLanding?.17f:IsJump(fighter.Action,fighter.Combo) && takeoff==Takeoff.Roll?.15f:
-                    linkedDance?.032f:groundChain?.06f:responsiveTransition?.075f:TransitionDuration;
-                transitionAge=responsiveTransition?Mathf.Min(Time.deltaTime,.025f):0;
+                bool linkedDance=offhandWeapon && groundChain && (fighter.Action==FighterAction.Heavy
+                    ?TrialPlayer.GroundHeavy(fighter.Combo):TrialPlayer.GroundLight(fighter.Combo));
+                bool airLink=player && attacking && (TrialPlayer.IsPlunge(fighter.Combo) || fighter.Combo is TrialPlayer.AirCross or TrialPlayer.AirWheel or TrialPlayer.AirPierce);
+                activeTransitionDuration=guardPose?.068f:fighter.Action==FighterAction.Dodge?.065f:jumpLanding?.17f:airLink?(fighter.Combo==TrialPlayer.AirPierce?.044f:.065f):IsJump(fighter.Action,fighter.Combo) && takeoff==Takeoff.Roll?.15f:
+                    linkedDance?(fighter.Action==FighterAction.Heavy?.115f:renderedAction==FighterAction.Heavy?.082f:.075f):
+                    groundChain && renderedCombo is (TrialPlayer.DoubleFang or TrialPlayer.GuardCleave)?.095f:
+                    groundChain?.06f:responsiveTransition?.075f:TransitionDuration;
+                transitionAge=guardPose && fighter.CombatFrozen?activeTransitionDuration:guardPose || responsiveTransition && !linkedDance?Mathf.Min(Time.deltaTime,.025f):0;
                 transitionHand=transform.InverseTransformPoint(RightHand?RightHand.position:weapon?weapon.position:transform.position);
                 transitionOffhand=transform.InverseTransformPoint(leftHand?leftHand.position:transform.position);
                 transitionSword=Quaternion.Inverse(transform.rotation)*(weapon?weapon.rotation:transform.rotation);
@@ -144,32 +153,41 @@ namespace TomorinTrial
                 for(int i=0;i<bones.Length;i++)transitionRotations[i]=bones[i].localRotation;
             }
             else transitionAge+=Time.deltaTime;
-            renderingTransition=hasRenderedPose && transitionAge<activeTransitionDuration && fighter.Action!=FighterAction.Dodge && fighter.Action!=FighterAction.Dead;
+            renderingTransition=hasRenderedPose && transitionAge<activeTransitionDuration;
             renderedAction=fighter.Action;renderedCombo=fighter.Combo;renderedTime=fighter.ActionTime;
             for(int i=0;i<bones.Length;i++)previousRotations[i]=bones[i].localRotation;
             if(fighter is TrialEnemy enemy && enemy.Champion && enemy.Champion.IsRemnant && enemy.Alive && !enemy.Vulnerable)
             {
                 var brain=enemy.Champion;var shape=brain.Move.shape;
                 int cut=shape==ChampionShape.Thrust?11:shape==ChampionShape.BladeWave?12:shape==ChampionShape.Stomp?4:shape==ChampionShape.Spiral?2:brain.RemnantCut;
-                Pose(enemy.Flinching?FighterAction.Stagger:brain.Attacking && !brain.CounterReady && !brain.RemnantFeint?FighterAction.Light:FighterAction.Free,brain.RemnantPose,cut,fighter.MoveBlend,fighter.Guarding || brain.CounterReady,phase);
+                if(brain.PhasePose>0 && !enemy.Flinching)Pose(FighterAction.Charge,brain.PhasePose,0,0,false,phase);
+                else Pose(enemy.Flinching?FighterAction.Stagger:brain.Attacking && !brain.CounterReady && !brain.RemnantFeint?FighterAction.Light:FighterAction.Free,brain.RemnantPose,cut,fighter.MoveBlend,fighter.Guarding || brain.CounterReady,phase);
             }
             else if(player && player.AirVolleyDescending && fighter.Action==FighterAction.Free)
                 Pose(FighterAction.Light,.90f,fighter.Combo,0,false,phase);
             else Pose(fighter.Action,fighter.Action==FighterAction.Dead?Mathf.Clamp01(deathPoseTime/1.3f):fighter.Progress,fighter.Combo,fighter.MoveBlend,fighter.Guarding,phase);
+            if(player && player.Kicking && rightFoot)player.KickPoint=rightFoot.position+transform.forward*.16f;
             Quaternion posedSwordRotation=weapon?weapon.rotation:Quaternion.identity;
             Quaternion posedEmber=offhandWeapon?offhandWeapon.rotation:Quaternion.identity;
             float blend=1-Mathf.Exp(-((fighter.Action==FighterAction.Light || fighter.Action==FighterAction.Heavy) && fighter.Progress<.55f?48:28)*Time.deltaTime);
-            if(fighter.Action!=FighterAction.Dodge && fighter.Action!=FighterAction.Dead)
+            if(renderingTransition || fighter.Action!=FighterAction.Dead)
                 for(int i=0;i<bones.Length;i++)bones[i].localRotation=renderingTransition
                     ?Quaternion.Slerp(transitionRotations[i],bones[i].localRotation,Mathf.SmoothStep(0,1,transitionAge/activeTransitionDuration))
                     :Quaternion.Slerp(previousRotations[i],bones[i].localRotation,blend);
             // Body blending changes shoulder positions. Solve the grips again
             // against the already blended hand targets, rather than blending IK twice.
-            if(drivingScabbardGrip || renderingTransition && responsiveTransition ||
-                offhandWeapon && fighter.Action==FighterAction.Light && TrialPlayer.IsAdvancingCut(fighter.Combo))
+            if(swordArms || drivingScabbardGrip || renderingTransition && responsiveTransition ||
+                offhandWeapon && fighter.Action==FighterAction.Light && (TrialPlayer.IsAdvancingCut(fighter.Combo) || fighter.Combo==TrialPlayer.AirPierce))
             {
-                SolveArm(rightArm,rightElbow,RightHand,transform.TransformPoint(posedHand),posedRightHint);
-                SolveArm(leftArm,leftElbow,leftHand,transform.TransformPoint(posedOffhand),posedLeftHint);
+                var right=transform.TransformPoint(posedHand);
+                var left=transform.TransformPoint(posedOffhand);
+                if(swordArms)
+                {
+                    right=LimitGrip(rightArm,rightElbow,RightHand,right);
+                    left=LimitGrip(leftArm,leftElbow,leftHand,left);
+                }
+                SolveArm(rightArm,rightElbow,RightHand,right,posedRightHint);
+                SolveArm(leftArm,leftElbow,leftHand,left,posedLeftHint);
             }
             // Bone smoothing changes the final hand position; keep the sword in its grip.
             if(weapon)
@@ -183,8 +201,13 @@ namespace TomorinTrial
                 GuideBlade(true,posedSwordRotation);
                 GuideBlade(false,posedEmber);
             }
+            if(player && player.Climbing && player.SwordClimb)
+            {
+                AimClimbSword(weapon,1,player.Progress);
+                if(offhandWeapon && emberSheath<.55f)AimClimbSword(offhandWeapon,-1,player.Progress);
+            }
             if(player)ContactScenery(changed);
-            if(offhandWeapon)UpdateCut(changed,Time.time);
+            if(player && cutMesh)UpdateCut(changed);
             if(fighter.Action==FighterAction.Heal && head && leftHand)
                 PoseDrink(fighter.Progress,transform.TransformPoint(posedOffhand),posedLeftHint);
             TickHat(Time.deltaTime);
@@ -269,16 +292,6 @@ namespace TomorinTrial
             if(hatMesh)TickTassel(dt);
         }
 
-        // Lowest point of the tucked pose relative to the upright pivot, sampled
-        // every 2% on Tomorin's mesh including the hat brim and back sheaths.
-        static readonly float[] RollClearance={
-            .038f,.028f,.023f,.024f,.032f,.048f,.070f,.099f,.136f,.179f,
-            .229f,.289f,.271f,.194f,.127f,.073f,.034f,.011f,.005f,.017f,
-            .028f,.033f,.050f,.073f,.101f,.137f,.175f,.214f,.235f,.268f,
-            .312f,.368f,.434f,.509f,.477f,.438f,.408f,.386f,.311f,.241f,
-            .183f,.137f,.102f,.080f,.068f,.065f,.071f,.051f,.037f,.034f,.038f
-        };
-
         public void Pose(FighterAction action,float p,int combo,float movement,bool guard,float walkPhase)
         {
             swordGuidedByScabbard=drivingScabbardGrip=false;
@@ -316,11 +329,21 @@ namespace TomorinTrial
                 swordAngles=new Vector3(8+sprint*14+gait*8,0,-43);
                 if(guard) {hand=new Vector3(.16f,.96f,.34f);offhand=new Vector3(-.08f,.91f,.32f);swordAngles=new Vector3(12,0,32);lean=3;}
             }
-            if(player && guard && action==FighterAction.Free)
+            if(player && (guard || player.Clash>0) && action==FighterAction.Free)
             {
-                hand=new Vector3(.28f,.89f,.46f);offhand=new Vector3(.18f,.81f,.38f);
-                swordAngles=new Vector3(18,-16,48);lean=9;twist=-24;bank=-5;
-                model.localPosition-=Vector3.up*.065f;
+                float brace=Ease(0,.11f,player.GuardAge);
+                float shock=Mathf.Sin(Mathf.Abs(player.Clash)*Mathf.PI);
+                bool deflect=player.Clash>0;
+                float open=deflect?Mathf.Max(shock,.38f*player.Clash):0;
+                float recoil=deflect?player.DeflectRecoil*shock:shock;
+                hand=new Vector3(.34f+.16f*open,.96f+.08f*brace+.08f*open,.46f-.03f*recoil);
+                offhand=new Vector3(-.34f-.10f*open,.91f+.06f*brace-.05f*recoil,.41f-.025f*recoil);
+                swordAngles=new Vector3(14+20*open,0,43-55*open);
+                emberRotation=Quaternion.Euler(12+20*open,0,-37+47*open);
+                lean=4*brace-7*open;twist=-6+23*open-5*recoil;bank=-7*open;
+                model.localPosition-=Vector3.forward*(.11f*recoil);
+                Leg(leftLeg,leftFoot,-21*brace);
+                Leg(rightLeg,rightFoot,16*brace+9*recoil*open);
             }
             if(player && action==FighterAction.Free && player.WeaveLean!=0)
             {
@@ -332,30 +355,50 @@ namespace TomorinTrial
                 swordAngles=new Vector3(85,side*64,12);
                 Leg(leftLeg,leftFoot,-side*34);Leg(rightLeg,rightFoot,side*34);
             }
-            bool dance=player && action==FighterAction.Light && TrialPlayer.GroundLight(combo) && combo!=16;
+            bool powerCut=action==FighterAction.Heavy && TrialPlayer.GroundHeavy(combo);
+            bool groundCut=player && (powerCut || action==FighterAction.Light && TrialPlayer.GroundLight(combo));
+            bool airCut=player && action==FighterAction.Light && combo is (TrialPlayer.AirCross or TrialPlayer.AirWheel or TrialPlayer.AirPierce);
+            bool plunge=player && action==FighterAction.Heavy && combo is TrialPlayer.FrostDive or TrialPlayer.EmberDive or TrialPlayer.TwinDive;
+            bool dance=airCut || groundCut || plunge;
             bool jumping=IsJump(action,combo);
             if(dance)
             {
-                Dance(combo,p,ref hand,ref offhand,ref swordRotation,ref emberRotation,ref lean,ref twist,ref bank,ref rootTurn);
+                Dance(combo,powerCut || plunge,p,ref hand,ref offhand,ref swordRotation,ref emberRotation,ref lean,ref twist,ref bank,ref rootTurn);
                 rootPivot=Vector3.up*.52f;
-            }
-            else if(player && (action==FighterAction.Heavy && TrialPlayer.GroundHeavy(combo) || action==FighterAction.Light && combo==16))
-            {
-                DualPose(combo,action==FighterAction.Heavy,p,ref hand,ref offhand,ref swordRotation,
-                    ref emberRotation,ref lean,ref twist,ref bank);
                 if(combo==TrialPlayer.ChaseRoll)
                 {
-                    float roll=Ease(.03f,.42f,p);
-                    rootTurn=Quaternion.Euler(360*roll,0,-16*Mathf.Sin(roll*Mathf.PI));
+                    float roll=Ease(.045f,.35f,p);
+                    rootTurn*=Quaternion.Euler(360*roll,0,-16*Mathf.Sin(roll*Mathf.PI));
                     rootPivot=Vector3.up*.79f;
-                    Leg(leftLeg,leftFoot,56*Mathf.Sin(roll*Mathf.PI));
-                    Leg(rightLeg,rightFoot,-49*Mathf.Sin(roll*Mathf.PI));
+                    if(roll>0 && roll<1)
+                    {
+                        Leg(leftLeg,leftFoot,56*Mathf.Sin(roll*Mathf.PI));
+                        Leg(rightLeg,rightFoot,-49*Mathf.Sin(roll*Mathf.PI));
+                    }
                 }
-                if(combo==TrialPlayer.FlowingSweep)
-                {
-                    rootTurn=Quaternion.Euler(0,360*Ease(.07f,.60f,p),0);
-                    rootPivot=Vector3.up*.72f;
-                }
+            }
+            else if(player && action==FighterAction.Heavy && combo==20)
+            {
+                var (right,left)=Score(combo,true);
+                float land=player.SwordLandingBlend;
+                float drive=Ease(.08f,.37f,p);
+                float compress=Mathf.Sin(land*Mathf.PI);
+                hand=new Vector3(.46f,1.18f,.18f);
+                offhand=new Vector3(-.46f,1.18f,.18f);
+                swordRotation=Quaternion.Euler(36,32,0);
+                emberRotation=Quaternion.Euler(36,-32,0);
+                Trace(right,Mathf.Min(p,.4f),rootTurn,ref hand,ref swordRotation);
+                Trace(left,Mathf.Min(p,.4f),rootTurn,ref offhand,ref emberRotation);
+                hand=Vector3.Lerp(hand,new Vector3(.54f,.65f,.38f),land);
+                offhand=Vector3.Lerp(offhand,new Vector3(-.54f,.65f,.38f),land);
+                swordRotation=Quaternion.Slerp(swordRotation.Value,Quaternion.Euler(108,79,0),land);
+                emberRotation=Quaternion.Slerp(emberRotation.Value,Quaternion.Euler(108,-79,0),land);
+                lean=-11+39*drive+10*compress-11*land;
+                twist=26*(1-drive);bank=-14*(1-drive);
+                Leg(leftLeg,leftFoot,Mathf.Lerp(-74,-31,drive));
+                Leg(rightLeg,rightFoot,Mathf.Lerp(35,24,drive));
+                model.localPosition-=Vector3.up*(.21f*compress);
+                if(p>.11f && land==0)cuttingBlade=weapon;
             }
             else if(jumping)
             {
@@ -383,6 +426,11 @@ namespace TomorinTrial
                 if(combo==TrialPlayer.DoubleFang){float beat=Mathf.Clamp01((p-(p<.48f?.08f:.48f))/.27f);swing=Mathf.SmoothStep(0,1,beat);recover=p>.85f?(p-.85f)/.15f:0;}
                 if(combo==TrialPlayer.ParryMirror){float beat=Mathf.Clamp01((p-(p<.42f?.08f:.42f))/.27f);swing=Mathf.SmoothStep(0,1,beat);recover=p>.82f?(p-.82f)/.18f:0;}
                 if(combo==TrialPlayer.RollFlash){swing=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.12f,.40f,p));recover=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.62f,1,p));}
+                if(combo==TrialPlayer.AirPierce && offhandWeapon)
+                {
+                    swing=.87f*Ease(.14f,.32f,p)+.13f*Ease(.32f,.48f,p);
+                    recover=Ease(.49f,.92f,p);
+                }
                 if(combo==TrialPlayer.RollThrust)swing=Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.30f,p));
                 if(combo==TrialPlayer.BlinkHorizontalSlash || combo==TrialPlayer.MirrorPrismStrike)swing=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.08f,.45f,p));
                 if(combo==TrialPlayer.SakuraFollowup && player && player.LandingSakuraFlow)
@@ -797,10 +845,17 @@ namespace TomorinTrial
                 }
                 if(offhandWeapon)
                 {
-                    bool left=combo==TrialPlayer.OrbitCut;
+                    bool left=combo is TrialPlayer.OrbitCut or TrialPlayer.AirPierce;
                     if(left)
                     {
                         float weight=wind*(1-recover);
+                        if(combo==TrialPlayer.AirPierce)
+                        {
+                            hand.x=-hand.x-.19f;
+                            cutRotation=Quaternion.Euler(85,-8,0);
+                            twist=-twist;
+                            lean+=12*swing*weight;
+                        }
                         offhand=Vector3.Lerp(new Vector3(-.35f,.77f,.12f),hand,weight);
                         emberRotation=Quaternion.Slerp(Quaternion.Euler(105,-27,0),cutRotation,weight);
                         hand=Vector3.Lerp(hand,new Vector3(.39f,.78f,-.08f),weight);
@@ -842,26 +897,24 @@ namespace TomorinTrial
             }
             if(action==FighterAction.Dodge && combo!=7 && (player || !fighter))
             {
-                Vector3 step=player?transform.InverseTransformDirection(player.DodgeDirection):Vector3.forward;
-                float sign=step.z<0?-1:1;
-                float tuck=Ease(0,.20f,p)*(1-Ease(.80f,1,p));
-                float yaw=Mathf.Atan2(step.x*sign,step.z*sign)*Mathf.Rad2Deg;
-                float angle=sign*360*Mathf.Lerp(p,Ease(0,1,p),.42f);
-                rootPivot=Vector3.up*.84f;
-                rootTurn=Quaternion.Euler(0,yaw*tuck,0)*Quaternion.AngleAxis(angle,Vector3.right);
-                float sample=Mathf.Clamp01(sign>0?p:1-p)*(RollClearance.Length-1);
-                int index=Mathf.Min((int)sample,RollClearance.Length-2);
-                float clearance=Mathf.Lerp(RollClearance[index],RollClearance[index+1],sample-index);
-                model.localPosition+=Vector3.up*(Mathf.Lerp(.038f,.012f,tuck)-clearance);
-
-                lean=6+12*tuck;twist=0;bank=0;
-                Leg(leftLeg,leftFoot,-52*tuck,transform.right);
-                Leg(rightLeg,rightFoot,-68*tuck,transform.right);
-                // Keep both blades outside the head, parallel to the roll axis.
-                hand=new Vector3(.56f,.64f,.30f);
-                offhand=new Vector3(-.56f,.66f,.30f);
-                swordAngles=new Vector3(0,0,-90);
-                emberRotation=Quaternion.Euler(0,0,90);
+                Vector3 travel=player?player.DodgeDirection:transform.forward;
+                Vector3 step=transform.InverseTransformDirection(travel);
+                Vector3 axis=Vector3.Cross(Vector3.up,travel).normalized;
+                float push=Ease(0,.16f,p)*(1-Ease(.26f,.76f,p));
+                float plant=Ease(.38f,.68f,p)*(1-Ease(.70f,1,p));
+                float stride=Ease(0,.28f,p)*(1-Ease(.32f,.82f,p));
+                float trail=Ease(.04f,.32f,p)*(1-Ease(.46f,.96f,p));
+                lean=5+(9+16*step.z)*push-6*step.z*plant;
+                bank=step.x*(-21*push+7*plant);
+                twist=-18*stride+9*plant;
+                model.localPosition-=Vector3.up*(.105f*push+.065f*plant);
+                Leg(leftLeg,leftFoot,-40*stride+12*plant,axis);
+                Leg(rightLeg,rightFoot,32*stride-24*plant,axis);
+                hand=new Vector3(.36f+.08f*trail,.75f-.09f*push,.19f-.34f*trail);
+                offhand=new Vector3(-.36f-.09f*trail,.78f+.07f*plant,.17f-.24f*trail);
+                swordAngles=offhandWeapon?new Vector3(108-16*trail,21+24*trail,-6):
+                    new Vector3(-92-25*trail,-12,-16-14*trail);
+                emberRotation=Quaternion.Euler(113-14*trail,-24-25*trail,7);
             }
             else if(action==FighterAction.Dodge)
             {
@@ -875,11 +928,21 @@ namespace TomorinTrial
             }
             if(action==FighterAction.Dead)
             {
-                rootTurn=Quaternion.Euler(-Mathf.SmoothStep(0,87,p),0,8*p);
-                model.localPosition=modelOrigin+new Vector3(0,.12f*p,0);
-                hand=new Vector3(.38f,.48f,.05f);offhand=new Vector3(-.38f,.48f,.05f);
+                float recoil=Ease(0,.16f,p)*(1-Ease(.16f,.44f,p));
+                float buckle=Ease(.12f,.42f,p)*(1-Ease(.44f,.79f,p));
+                float fall=Ease(.32f,.78f,p);
+                float settle=Mathf.Sin(Mathf.PI*Ease(.78f,.96f,p));
+                rootPivot=Vector3.up*.64f;
+                rootTurn=Quaternion.Euler(-17*recoil-88*fall+4*settle,-9*fall,7*buckle+5*fall);
+                model.localPosition=modelOrigin+new Vector3(.07f*fall,-.23f*buckle-.49f*fall+.035f*settle,-.18f*fall);
+                lean=22*buckle+5*settle;twist=-12*recoil;bank=0;
+                Leg(leftLeg,leftFoot,-32*buckle-6*fall);
+                Leg(rightLeg,rightFoot,18*buckle+3*fall);
+                hand=new Vector3(.36f+.23f*fall,.78f+.22f*recoil-.20f*fall,.15f-.21f*fall);
+                offhand=new Vector3(-.32f-.17f*fall,.78f+.13f*recoil-.33f*fall,.19f-.25f*fall);
+                swordAngles=new Vector3(-82,0,-28-47*fall);
             }
-            if(offhandWeapon && (action==FighterAction.Charge || guard && action==FighterAction.Free))
+            if(offhandWeapon && action==FighterAction.Charge)
             {
                 hand=new Vector3(.28f,.99f,.43f);offhand=new Vector3(-.34f,.86f,.42f);
                 swordAngles=new Vector3(31,-18,24);
@@ -889,6 +952,17 @@ namespace TomorinTrial
             Vector3 idleHead=idleWeight>0
                 ?PlayerIdle(idleWeight*(1-sheathFocus),ref hand,ref offhand,ref swordAngles,ref lean,ref twist,ref bank)
                 :Vector3.zero;
+            if(player && player.Down && player.Alive)
+            {
+                float land=Mathf.SmoothStep(0,1,player.DownAge/.27f),rise=Mathf.SmoothStep(0,1,player.GetUp/TrialPlayer.GetUpTime);
+                float flip=Mathf.Sin(Mathf.PI*rise);
+                rootTurn=Quaternion.Euler(-87*land*(1-rise),0,360*rise*Mathf.Round(player.RollSide));
+                rootPivot=Vector3.up*.62f;
+                model.localPosition=modelOrigin-Vector3.up*(.44f*land*(1-rise)-.15f*flip);
+                twist=bank=0;lean=32*flip;hand=new(.5f,.5f,-.2f);offhand=new(-.5f,.5f,-.2f);
+                Leg(rightLeg,rightFoot,-68*flip);Leg(leftLeg,leftFoot,30*flip);
+            }
+            GesturePose(ref hand,ref offhand,ref lean,ref twist,ref bank,ref idleHead,ref rootTurn,ref rootPivot);
             model.localRotation=rootTurn*modelRotation;
             if(rootPivot is Vector3 pivot)model.localPosition+=pivot-rootTurn*pivot;
             float transition=renderingTransition?Mathf.SmoothStep(0,1,transitionAge/activeTransitionDuration):1;
@@ -896,14 +970,6 @@ namespace TomorinTrial
             {
                 model.localPosition=Vector3.Lerp(transitionRoot,model.localPosition,transition);
                 model.localRotation=Quaternion.Slerp(transitionRotation,model.localRotation,transition);
-                if(jumping && takeoff==Takeoff.Roll)
-                {
-                    // Unwind about the roll centre so the head never swings through the floor.
-                    Vector3 center=Vector3.up*.84f;
-                    var start=transitionRotation*Quaternion.Inverse(modelRotation);
-                    var turn=model.localRotation*Quaternion.Inverse(modelRotation);
-                    model.localPosition+=Vector3.Lerp(start*center,center,transition)-turn*center;
-                }
                 if(jumpLanding)
                 {
                     float compress=Ease(0,.045f,transitionAge)*(1-Ease(.045f,.17f,transitionAge));
@@ -936,6 +1002,12 @@ namespace TomorinTrial
             {
                 handTarget=rightArm.position+orientation*hand;
                 offhandTarget=leftArm.position+orientation*offhand;
+                if(player.Climbing && player.SwordClimb)
+                {
+                    BraceSword(rightArm,1,p,ref handTarget);
+                    if(offhandWeapon && emberSheath<.55f)
+                        BraceSword(leftArm,-1,p,ref offhandTarget);
+                }
             }
             else if(offhandWeapon && action==FighterAction.Free && !guard)
             {
@@ -947,7 +1019,7 @@ namespace TomorinTrial
             if(scabbard)
             {
                 PlaceScabbard(orientation,out guidedSwordPosition,out Vector3 sheathGrip);
-                if(drivingScabbardGrip)
+                if(!concealed && drivingScabbardGrip)
                 {
                     Vector3 liftGrip=basis+orientation*new Vector3(.40f,1.08f,.35f);
                     handTarget=sheathProgress<Aligned
@@ -957,32 +1029,39 @@ namespace TomorinTrial
                         offhandTarget=Vector3.Lerp(offhandTarget,sheathGrip,sheathFocus);
                 }
             }
-            posedHand=transform.InverseTransformPoint(handTarget);posedOffhand=transform.InverseTransformPoint(offhandTarget);
+            swordArms=player && (offhandWeapon && action==FighterAction.Free && (guard || player.Clash>0));
             posedRightHint=basis+orientation*new Vector3(.75f,.86f,-.1f)*gripScale;
             posedLeftHint=basis+orientation*new Vector3(-.75f,.80f,-.1f)*gripScale;
             float locomotionArmWeight=(scabbard || offhandWeapon) && action==FighterAction.Free && !guard
                 ?Ease(.03f,.30f,movement)*(1-sheathFocus):0;
+            if(swordArms)
+            {
+                posedRightHint=rightArm.position+orientation*new Vector3(.24f,-.41f,-.19f);
+                posedLeftHint=leftArm.position+orientation*new Vector3(-.24f,-.41f,-.19f);
+            }
             if(locomotionArmWeight>0 && rightArm && leftArm)
             {
                 var lateral=orientation*Vector3.right;
                 posedRightHint=Vector3.Lerp(posedRightHint,LocomotionElbowHint(rightArm,handTarget,lateral),locomotionArmWeight);
                 posedLeftHint=Vector3.Lerp(posedLeftHint,LocomotionElbowHint(leftArm,offhandTarget,lateral),locomotionArmWeight);
             }
-            if(jumping || offhandWeapon && action==FighterAction.Free && !guard)
+            if(jumping || offhandWeapon && action==FighterAction.Free && !guard && !swordArms)
             {
                 float carry=jumping?1:1-Ease(.1f,.65f,sheathProgress);
                 posedRightHint=Vector3.Lerp(posedRightHint,rightArm.position+orientation*new Vector3(.12f,-.4f,-.42f),carry);
                 posedLeftHint=Vector3.Lerp(posedLeftHint,leftArm.position+orientation*new Vector3(-.12f,-.4f,-.42f),carry);
             }
+            posedHand=transform.InverseTransformPoint(handTarget);
+            posedOffhand=transform.InverseTransformPoint(offhandTarget);
             SolveArm(rightArm,rightElbow,RightHand,handTarget,posedRightHint);
             bool drinking=action==FighterAction.Heal && head && leftHand;
             if(drinking)PoseDrink(p,offhandTarget,posedLeftHint);
             else SolveArm(leftArm,leftElbow,leftHand,offhandTarget,posedLeftHint);
-            if((scabbard || offhandWeapon) && action==FighterAction.Free && !guard)
+            if(!concealed && (scabbard || offhandWeapon) && action==FighterAction.Free && !guard)
                 RelaxFlippers(Ease(Seated,1,sheathProgress)*(1-Ease(.03f,.30f,movement)));
             if(offhandWeapon)
             {
-                bool hide=drinking && sheathProgress<1;
+                bool hide=concealed || drinking && sheathProgress<1;
                 if(offhandWeapon.gameObject.activeSelf==hide)offhandWeapon.gameObject.SetActive(!hide);
                 var ember=orientation*(emberRotation??Quaternion.Euler(105+run*3,-27-run*8,0));
                 offhandWeapon.SetPositionAndRotation(leftHand.position,Quaternion.Slerp(transform.rotation*transitionEmber,ember,transition));
@@ -1027,6 +1106,13 @@ namespace TomorinTrial
             if(!thigh) return;
             thigh.rotation=Quaternion.AngleAxis(angle,axis)*thigh.rotation;
             if(foot) foot.rotation=Quaternion.AngleAxis(-angle*.45f,axis)*foot.rotation;
+        }
+
+        static Vector3 LimitGrip(Transform shoulder,Transform elbow,Transform hand,Vector3 target)
+        {
+            float reach=Vector3.Distance(shoulder.position,elbow.position)+Vector3.Distance(elbow.position,hand.position);
+            Vector3 delta=target-shoulder.position;
+            return shoulder.position+Vector3.ClampMagnitude(delta,reach*.95f);
         }
 
         internal static void SolveArm(Transform upper,Transform lower,Transform hand,Vector3 target,Vector3 hint)

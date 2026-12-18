@@ -165,7 +165,8 @@ namespace TomorinTrial
             for(int hop=0;hop<2;hop++)
             {
                 TrialFighter next=null;
-                float nearest=5.5f*5.5f;
+                float nearest=float.PositiveInfinity;
+                var strike=game.Strike(this).Ball(origin,5.5f);
                 foreach(var target in game.Opponents(this))
                 {
                     if(!target || !target.Alive || hits.Contains(target) ||
@@ -173,7 +174,7 @@ namespace TomorinTrial
                         target is TrialPlayer rival && rival.SpawnProtected)continue;
                     Vector3 point=target.transform.position+Vector3.up;
                     float distance=(point-origin).sqrMagnitude;
-                    if(distance>=nearest || Physics.Linecast(origin,point,1,QueryTriggerInteraction.Ignore))continue;
+                    if(!strike.Hits(target) || distance>=nearest || Physics.Linecast(origin,point,1,QueryTriggerInteraction.Ignore))continue;
                     next=target;
                     nearest=distance;
                 }

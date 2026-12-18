@@ -48,6 +48,7 @@ namespace TomorinTrial
         float resultStartedAt=float.NegativeInfinity;
         internal bool HasResult=>Mode==TrialMode.Dead || Mode==TrialMode.Victory;
         internal float ResultAge=>Time.unscaledTime-resultStartedAt;
+        internal bool AutoRespawn=>QuayDuel && GateOpen && Mode==TrialMode.Dead;
         internal bool ResultInProgress=>HasResult && ResultAge<ResultSlowDuration;
         public bool GateOpen { get; private set; }
         public int DefeatedGuards { get; private set; }
@@ -123,6 +124,8 @@ namespace TomorinTrial
                 RestoreWorld(WorldSave.Pending);
                 WorldSave.Pending = null;
             }
+            else if(QuayDuel && InkMainMenu.AutoStartTrial && !WorldSave.Write(this,0))
+                Hud.Notify("保存失败，请重试",3);
             if(Level!=TrialLevel.BigFish)StartCoroutine(ReleaseUnusedLevelAssets());
             else if(!InTown)deepSeekModel=null;
             if(curtain)
@@ -222,7 +225,12 @@ namespace TomorinTrial
                 float limit=boss?bossRange??range:range;
                 var offset=target.transform.position-attacker.transform.position;
                 float d=offset.sqrMagnitude;
-                if(attackAssist && (Mathf.Abs(offset.y)>1.8f || Vector3.Dot(attacker.transform.forward,offset.normalized)<.5f))continue;
+                if(attackAssist)
+                {
+                    bool fish=QuayDuel && boss && !((TrialEnemy)target).HumanPhase;
+                    if(fish && (((TrialEnemy)target).Boss.Diving || CameraRig.WaterBoss.WaterLift>TrialFighter.GroundMeleeHeight))continue;
+                    if(Mathf.Abs(offset.y)>1.8f || Vector3.Dot(attacker.transform.forward,offset.normalized)<(fish?.05f:.5f))continue;
+                }
                 if(d<closest && d<limit*limit){closest=d;found=target;}
             }
             return found;
@@ -303,12 +311,14 @@ namespace TomorinTrial
             {if(Input.Pause)HandlePauseInput();return;}
             // Result screens handle confirmation through their selected UI button.
             if(HasResult)return;
+            if(Hud.SoloControls())return;
             if(Input.Pause){Pause();return;}
             if(FishEntering)return;
             if(Input.Upgrade && Player.OpenRunUpgrade())return;
             if(Player.ChoosingBoon){SetCursor(false);return;}
             float dt=Time.deltaTime;PlaySeconds+=dt;
             Player.Tick(dt,Input);
+            if(Finishing)return;
             if(FishEntering || !Player.Alive || Player.ChoosingBoon)return;
             foreach(var enemy in enemies){if(!enemy.gameObject.activeSelf)continue;enemy.Tick(dt);if(Player.ChoosingBoon || Mode!=TrialMode.Playing)break;}
             if(Run!=null && !Player.ChoosingBoon && Mode==TrialMode.Playing)Run.Tick(dt);
@@ -414,7 +424,7 @@ namespace TomorinTrial
         }
         void TickResult()
         {
-            if(QuayDuel && GateOpen && Mode==TrialMode.Dead && !ResultInProgress){Respawn();return;}
+            if(AutoRespawn && !ResultInProgress){Respawn();return;}
             CameraRig.Frozen=!ResultInProgress;
             if(CameraRig.Frozen || (networkDriven && !Mirror.NetworkServer.active))return;
 
@@ -471,7 +481,7 @@ namespace TomorinTrial
             }
             return found;
         }
-        void SetCursor(bool captured){Cursor.lockState=captured?CursorLockMode.Locked:CursorLockMode.None;Cursor.visible=!captured;}
+        internal void SetCursor(bool captured){Cursor.lockState=captured?CursorLockMode.Locked:CursorLockMode.None;Cursor.visible=!captured;}
         void OnDestroy()
         {Ready=false;if(Run!=null)Run.Dispose();if(World!=null)World.Dispose();Time.timeScale=1;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;Application.runInBackground=previousBackground;}
     }

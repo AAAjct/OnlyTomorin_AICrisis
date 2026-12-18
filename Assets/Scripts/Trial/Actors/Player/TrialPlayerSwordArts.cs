@@ -16,7 +16,16 @@ namespace TomorinTrial
         public float SwordLandingBlend=>swordLanded?Mathf.SmoothStep(0,1,swordLandingAge/.14f):0;
         public bool LandingSakuraFlow=>landingSakuraFlow;
         float launchFloor,launchHeight=2.15f;
-        Vector3 reboundDirection,jumpDirection;
+        Vector3 reboundDirection,jumpVelocity,climbStart,climbEnd;
+        internal bool Climbing {get;private set;}
+        internal bool SwordClimb {get;private set;}
+        internal Vector3 ClimbSupport=>climbEnd-Vector3.up*.08f;
+        internal Vector3 JumpLandingOffset=>Jumping?jumpVelocity*((verticalSpeed+
+            Mathf.Sqrt(verticalSpeed*verticalSpeed+56*Mathf.Max(0,transform.position.y-game.WaterY)))/28):Vector3.zero;
+        bool Jumping=>airborneCombo && Action==FighterAction.Light && Combo is AirStep or AirCross or AirWheel or AirPierce;
+        const float ThrustDriveEnd=.18f;
+        internal const float AirThrustDistance=3.85f;
+        int NextAirCut=>Combo switch {AirStep=>AirCross,AirCross=>AirWheel,AirWheel=>AirPierce,_=>-1};
         int swordEmissions;
         Vector3 swordStart;
         Vector3 swordHeading;
@@ -49,9 +58,33 @@ namespace TomorinTrial
 
         public static bool IsAerialMove(int move)=>IsLowAirMove(move) || move==3 || IsAirBlade(move) || IsDive(move);
         static float LightLinkProgress(int move)=>move==ParryMirror?.76f:move==AerialCascade?.80f:move==FallingDraw?.72f:move==ScissorKick || move==CloudRake?.66f:move==AirFan?.78f:move==DoubleFang?.74f:move==WheelFinish?.66f:move==ParryTriple?.70f:move==BlinkHorizontalSlash?.54f:move==3 || move==AirStep?.43f:IsAirBlade(move)?.60f:move==AirSandDive?.75f:.55f;
+        bool TryClimb(TrialInput input)
+        {
+            var direction=MoveDirection(input);
+            if(direction.sqrMagnitude<.01f)direction=transform.forward;
+            var feet=transform.position;
+            if(!Physics.Raycast(feet+Vector3.up*.16f,direction,out var wall,motor.radius+.6f,1,QueryTriggerInteraction.Ignore)
+                || Mathf.Abs(wall.normal.y)>.35f)return false;
+            var inward=Vector3.ProjectOnPlane(-wall.normal,Vector3.up).normalized;
+            var probe=wall.point+inward*(motor.radius+.13f)+Vector3.up*1.55f;
+            if(!Physics.Raycast(probe,Vector3.down,out var top,1.54f,1,QueryTriggerInteraction.Ignore) || top.normal.y<.84f)return false;
+            var end=top.point+Vector3.up*.08f;
+            float radius=motor.radius-.025f;
+            var low=end+Vector3.up*motor.radius;
+            var high=end+Vector3.up*(motor.height-motor.radius);
+            if(Physics.CheckCapsule(low,high,radius,TrialWorld.WorldCollisionMask,QueryTriggerInteraction.Ignore)
+                || Physics.SphereCast(feet+Vector3.up*(motor.height-motor.radius),radius,Vector3.up,out _,end.y-feet.y,TrialWorld.WorldCollisionMask,QueryTriggerInteraction.Ignore))return false;
+            Climbing=true;climbStart=feet;climbEnd=end;
+            SwordClimb=animationRig && animationRig.SwordInHand;
+            bufferedJump=-10;ClearAttackInputs();verticalSpeed=0;
+            Turn(inward,36000,.02f);
+            Combo=AirStep;Begin(FighterAction.Light,SwordClimb?.62f:.44f);
+            return true;
+        }
+
         bool TryJump(TrialInput input)
         {
-            // Preserve queued light/heavy presses so Ctrl + attack can link in the air.
+            if(Jumping && !groundedAfterGravity)return TryClimb(input);
             if(Time.time-bufferedDodge<InputBuffer || airborneCombo || !groundedAfterGravity)return false;
             bool attacking=Action==FighterAction.Light || Action==FighterAction.Heavy;
             bool canCancel=attacking && ActionTime>(Action==FighterAction.Light?.055f:.075f) && (!IsDive(Combo) || swordLanded) && !AwaitingDragonLanding;
@@ -68,9 +101,14 @@ namespace TomorinTrial
             attackGuardLatch=input.Guard;
             BeginSwordArt();
             game.Effects.Sound("jump",transform.position);
-            if(jump==AirStep)jumpDirection=movement.sqrMagnitude>.01f?movement.normalized:Vector3.zero;
+            if(jump==AirStep)
+            {
+                Climbing=false;
+                verticalSpeed=9.2f;
+                jumpVelocity=movement*((input.Sprint?8:5)*RunMovementScale);
+            }
             if(IsMartialMove(jump))BeginMartialArt();
-            Begin(FighterAction.Light,jump==AirStep?.62f:MartialDuration(jump));
+            Begin(FighterAction.Light,jump==AirStep?.66f:MartialDuration(jump));
             return true;
         }
         void BeginSwordArt()
@@ -81,7 +119,14 @@ namespace TomorinTrial
             guardFinishPaused=false;
             swordStart=transform.position;swordHeading=transform.forward;swordMotionProgress=0;swordEmissions=0;swordLanded=false;swordMotionCues=0;comboBladeEmissions=0;
             swordGroundContact=false;swordLandingAge=0;landingForwardSpeed=0;landingSakuraFlow=false;
-            if(Combo==3 || Combo==AirStep){launchFloor=transform.position.y;launchHeight=Combo==AirStep?1.42f:2.15f;airborneCombo=true;}
+            if(Combo==AirStep)airborneCombo=true;
+            if(IsPlunge(Combo) || Combo==AirPierce)verticalSpeed=0;
+            if(Combo==AirPierce)
+            {
+                swordHeading=Vector3.ProjectOnPlane(transform.forward,Vector3.up).normalized;
+                jumpVelocity=swordHeading*3.6f;
+            }
+            if(Combo==3){launchFloor=transform.position.y;launchHeight=2.15f;airborneCombo=true;}
             if(Combo==AerialCascade && !airborneCombo){launchFloor=transform.position.y;launchHeight=1.25f;airborneCombo=true;}
             if(Combo==AirPierce && transform.position.y>launchFloor+.35f)airborneCombo=true;
             if(Combo==WallRebound)
@@ -93,11 +138,55 @@ namespace TomorinTrial
             }
         }
         void ResetSwordArts()
-        {airborneCombo=false;swordLanded=false;swordGroundContact=false;swordLandingAge=0;landingForwardSpeed=0;landingSakuraFlow=false;replicaVolleyDescending=false;swordEmissions=0;swordFlights.Clear();}
+        {Climbing=false;awaitingWaterLanding=false;airborneCombo=false;swordLanded=false;swordGroundContact=false;swordLandingAge=0;landingForwardSpeed=0;landingSakuraFlow=false;replicaVolleyDescending=false;swordEmissions=0;swordFlights.Clear();}
 
         protected override void TickGravity(float dt)
         {
+            if(!Jumping)Climbing=false;
             if(rushVelocity!=Vector3.zero){TickRushFlight(dt);return;}
+            if(Climbing)
+            {
+                float climb=SwordClimb?Mathf.InverseLerp(.24f,1,Progress):Progress;
+                var target=Vector3.Lerp(climbStart,climbEnd,Mathf.SmoothStep(0,1,(climb-.55f)/.45f));
+                target.y=Mathf.Lerp(climbStart.y,climbEnd.y,Mathf.SmoothStep(0,1,climb/.55f));
+                motor.Move(target-transform.position);
+                if(Progress>=1)
+                {
+                    Climbing=airborneCombo=false;
+                    motor.Move(Vector3.down*.14f);
+                    Begin(FighterAction.Free,0);
+                }
+                return;
+            }
+            if(Jumping)
+            {
+                float gravity=28;
+                if(Combo==AirPierce)
+                {
+                    // Level only through extension. Ease into gravity afterward.
+                    dt=Mathf.Clamp(ActionTime-ThrustDriveEnd,0,dt);
+                    if(dt==0)return;
+                    gravity=Mathf.SmoothStep(6,28,Mathf.InverseLerp(.49f,.84f,ActionTime));
+                }
+                else if(Combo!=AirStep)
+                {
+                    float hover=Combo==AirWheel?.38f:.34f;
+                    float fall=Mathf.Clamp(ActionTime-hover,0,dt);
+                    float rise=Mathf.Min((dt-fall)*.28f,Mathf.Max(0,verticalSpeed/28));
+                    dt=rise+fall;
+                    if(dt==0)return;
+                }
+                var flags=motor.Move(Vector3.up*((verticalSpeed-.5f*gravity*dt)*dt));
+                verticalSpeed-=gravity*dt;
+                if((flags&CollisionFlags.Above)!=0)verticalSpeed=Mathf.Min(verticalSpeed,0);
+                if((flags&CollisionFlags.Below)!=0 && verticalSpeed<0)
+                {
+                    airborneCombo=false;verticalSpeed=-2;
+                    if(Combo==AirStep)Begin(FighterAction.Free,0);
+                    if(Combo==AirPierce)PlanarVelocity=jumpVelocity;
+                }
+                return;
+            }
             if(swordLanded)swordLandingAge+=dt;
             if(TickMartialGravity())return;
             if(Action==FighterAction.Heavy && Combo==DodgeDragon && !dodgeDragonLanded)
@@ -112,10 +201,11 @@ namespace TomorinTrial
             bool attacking=Action==FighterAction.Light || Action==FighterAction.Heavy;
             if(airborneCombo && (attacking && IsDive(Combo) || AirVolleyDescending))
             {
+                if(IsPlunge(Combo) && ActionTime<.105f)return;
                 // Start lowering during the last cast's follow-through; a queued dive
                 // inherits that descent instead of inserting another suspended windup.
                 float target=IsDive(Combo)?Combo==AirSandDive?-13:-26:-10;
-                verticalSpeed=Mathf.MoveTowards(verticalSpeed,target,(Combo==20?130:80)*dt);
+                verticalSpeed=Mathf.MoveTowards(verticalSpeed,target,(IsPlunge(Combo)?130:80)*dt);
                 landingForwardSpeed=Combo==AirSandDive?23*Mathf.Clamp01(-verticalSpeed/13):0;
                 var contact=motor.Move((Vector3.up*verticalSpeed+swordHeading*landingForwardSpeed)*dt);
                 if((contact&CollisionFlags.Above)!=0)verticalSpeed=Mathf.Min(0,verticalSpeed);
@@ -126,15 +216,6 @@ namespace TomorinTrial
                     EmitSwordCue(TrialCombatCue.SwordLanding,transform.position,swordHeading,transform.position,1);
                     if(Action==FighterAction.Free){chainCount=Combo;chainHeavy=false;chainUntil=Time.time+LandingSakuraGrace;attackInputAge=0;}
                 }
-                return;
-            }
-            if(airborneCombo && attacking && Combo==AirStep)
-            {
-                float t=Progress;
-                float height=4*launchHeight*t*(1-t);
-                motor.Move(Vector3.up*(launchFloor+height-transform.position.y));
-                verticalSpeed=0;
-                if(t>=1)airborneCombo=false;
                 return;
             }
             bool hold=airborneCombo && (weavePending && weaveAge<GuardComboWindup || attacking && (Combo==3 || IsAirBlade(Combo) || IsLowAirMove(Combo)) || Action==FighterAction.Free && Time.time<chainUntil);
@@ -155,12 +236,14 @@ namespace TomorinTrial
         internal static bool IsAdvancingCut(int move)=>GroundLight(move) || move==DoubleFang;
         internal static float CutStride(int move,float p)
         {
-            if(move==EmberReturn)
-                return Mathf.SmoothStep(0,1,Mathf.InverseLerp(.055f,.32f,p));
             if(move==DoubleFang)
                 return .46f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.015f,.25f,p))
                     +.54f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.38f,.60f,p));
-            return Mathf.SmoothStep(0,1,Mathf.InverseLerp(.01f,.32f,p));
+            float beat=ContactBeat(false,move);
+            float drive=Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,beat+.05f,p));
+            if(move is GuardCleave or 16)return drive;
+            // Carry the last part of the step through the link instead of planting both feet early.
+            return .74f*drive+.26f*Mathf.SmoothStep(0,1,p/GroundWindow(false,move,false));
         }
 
         // All displacement goes through CharacterController; walls still stop lunges and retreat.
@@ -168,15 +251,22 @@ namespace TomorinTrial
         {
             if(Action==FighterAction.Light && IsAdvancingCut(Combo))
             {
-                swordHeading=transform.forward;
-                float stride=Combo switch {0=>1.6f,CrossDraw=>1.3f,LowReap=>1.5f,EmberReturn=>1.7f,TwinFinish=>2,16=>1.05f,_=>1.86f};
+                if(Combo!=DoubleFang)swordHeading=transform.forward;
+                float stride=Combo switch {0=>1.6f,CrossDraw=>1.3f,LowReap=>1.5f,EmberReturn=>1.7f,GuardCleave=>2.25f,DoubleFang=>3.65f,TwinFinish=>2,16=>1.05f,_=>1.86f};
                 AdvanceSword(swordHeading,stride,CutStride(Combo,Progress));
                 return true;
             }
             if(Action==FighterAction.Heavy && GroundHeavy(Combo))
             {
+                if(Combo==FrostfireFinish)
+                {
+                    float sweep=Mathf.SmoothStep(0,1,Progress/ContactBeat(true,Combo));
+                    float drop=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.32f,FlameBeat,Progress));
+                    AdvanceSword(swordHeading,2.36f,.6f*sweep+.4f*drop);
+                    return true;
+                }
                 float distance=Combo switch {ChaseRoll=>3.6f,FlowingSweep=>1.2f,15=>.85f,19 or MountainBreak=>1.85f,_=>1.45f};
-                MoveSwordDistance(swordHeading,distance,.035f,Combo==ChaseRoll?.43f:.33f);
+                MoveSwordDistance(swordHeading,distance,Combo==ChaseRoll?.035f:.105f,ContactBeat(true,Combo));
                 return true;
             }
             if(Combo==MirrorPrismStrike)return true;
@@ -197,14 +287,23 @@ namespace TomorinTrial
                 if(distance>0)motor.Move(swordHeading*distance);
                 return true;
             }
-            if(Combo==AirStep)
+            if(Combo==AirStep || IsPlunge(Combo))return true;
+            if(Combo==AirPierce)
             {
-                if(jumpDirection!=Vector3.zero)MoveSwordDistance(jumpDirection,2.05f,0,1);
+                // Finish the drive at the same velocity as the free glide.
+                float t=Mathf.Clamp01(ActionTime/ThrustDriveEnd);
+                float coast=3.6f*ThrustDriveEnd;
+                AdvanceSword(swordHeading,AirThrustDistance,Mathf.Lerp(t*t*(3-2*t),t,coast/AirThrustDistance));
+                return true;
+            }
+            if(Combo==AirCross)
+            {
+                MoveSwordDistance(swordHeading,2.25f,.06f,.56f);
                 return true;
             }
             if(IsLowAirMove(Combo))
             {
-                MoveSwordDistance(Combo==WallRebound?reboundDirection:swordHeading,Combo==AirPierce?3.4f:Combo==WallRebound?3.2f:Combo==AirFan?.6f:1.2f,.08f,.50f);return true;
+                MoveSwordDistance(Combo==WallRebound?reboundDirection:swordHeading,Combo==WallRebound?3.2f:Combo==AirFan?.6f:1.2f,.08f,.50f);return true;
             }
             if(Combo==RollThrust)
             {
@@ -270,29 +369,19 @@ namespace TomorinTrial
         {
             AdvanceSword(heading,distance,Mathf.SmoothStep(0,1,Mathf.InverseLerp(start,end,Progress)));
         }
+        bool AssistingFish=>game.QuayDuel && chaseTarget is TrialEnemy fish && fish.Boss && !fish.HumanPhase && !fish.Boss.Diving;
+
         void AdvanceSword(Vector3 heading,float distance,float progress)
         {
-            float step=Mathf.Max(0,progress-swordMotionProgress)*distance;swordMotionProgress=progress;
+            bool assist=AssistingFish && (chaseTarget.transform.position-transform.position).sqrMagnitude<=5.5f*5.5f;
+            float step=Mathf.Max(0,progress-swordMotionProgress)*(distance+(assist?.55f:0));swordMotionProgress=progress;
             if(!IsSakuraThrust && chaseTarget && chaseTarget.Alive && Vector3.Dot(heading,swordHeading)>.8f)
             {
                 float body=chaseTarget is TrialEnemy foe?foe.BodyRadius:.28f;
-                float gap=Vector3.ProjectOnPlane(chaseTarget.transform.position-transform.position,Vector3.up).magnitude-body-1.1f;
+                float gap=Vector3.ProjectOnPlane(chaseTarget.transform.position-transform.position,Vector3.up).magnitude-body-(assist?.78f:1.1f);
                 step=Mathf.Min(step,Mathf.Max(0,gap));
             }
             if(step>0)motor.Move(heading*step);
-        }
-
-        bool SakuraCrossed(Vector3 target,float bodyRadius)
-        {
-            Vector3 travel=transform.position-swordStart;
-            Vector3 horizontal=Vector3.ProjectOnPlane(travel,Vector3.up);
-            if(horizontal.sqrMagnitude<.0001f)return false;
-
-            float along=Vector3.Dot(target-swordStart,horizontal)/horizontal.sqrMagnitude;
-            if(along<0 || along>1)return false;
-            Vector3 offset=target-(swordStart+travel*along);
-            float width=.65f+bodyRadius;
-            return Mathf.Abs(offset.y)<=GroundMeleeHeight && Vector3.ProjectOnPlane(offset,Vector3.up).sqrMagnitude<=width*width;
         }
 
         void TickSwordArts()
@@ -301,17 +390,23 @@ namespace TomorinTrial
             TickEmpoweredArts();
             TickSwordMotionCues();
             TickComboBlades();
-            if(Action==FighterAction.Light && IsAdvancingCut(Combo) && Progress>=(Combo==DoubleFang?.14f:.20f) && (swordMotionCues&64)==0)
+            if(Action==FighterAction.Light && IsAdvancingCut(Combo) && Progress>=ContactBeat(false,Combo)-.11f && (swordMotionCues&64)==0)
             {
                 swordMotionCues|=64;
-                string sound=animationRig.HasDualBlades && Combo==CrossDraw?"cutRise":
+                string sound=Combo==LowReap?"cutDraw":animationRig.HasDualBlades && Combo==CrossDraw?"cutRise":
                     TrialEffects.MoveSoundKey(Combo,false);
                 game.Effects.Sound(sound,transform.position,Combo==LowReap?.82f:.90f);
             }
-            if(Action==FighterAction.Heavy && (Combo==0 || Combo==18 || Combo==19) && Progress>=.19f && (swordMotionCues&64)==0)
+            if(Action==FighterAction.Heavy && GroundHeavy(Combo) && Progress>=ContactBeat(true,Combo)-.12f && (swordMotionCues&64)==0)
             {
                 swordMotionCues|=64;
                 game.Effects.MoveSound(Combo,true,transform.position);
+            }
+            if(FlameStrike && swordEmissions==0)
+            {
+                swordEmissions++;
+                struck.Clear();
+                game.Effects.Sound("cutHeavy",transform.position);
             }
             if(Combo==DoubleFang)
             {
@@ -324,7 +419,9 @@ namespace TomorinTrial
                         game.Effects.Sound("cutHeavy",transform.position,.91f);
                     }
                     swordEmissions++;
-                    SwordSegment(transform.position+Vector3.up,transform.position+swordHeading*3.1f+Vector3.up,.85f,27,22,new HashSet<TrialFighter>());
+                    game.Effects.Afterimage(this);
+                    struck.Clear();
+                    SwordSegment(swordStart+Vector3.up,transform.position+swordHeading*2.05f+Vector3.up,.55f,39,25,struck);
                 }
             }
             if((Combo==RollFlash || Combo==GuardBloom) && Progress>=.30f && swordEmissions==0)
@@ -362,8 +459,10 @@ namespace TomorinTrial
             {
                 ConfirmSwordLanding();
                 Vector3 centre=transform.position+Vector3.up*.12f;
-                EmitCombat(Combo==20?TrialCombatCue.SwordLanding:TrialCombatCue.SandImpact,centre);
-                SwordArea(centre,3.1f,Combo==20?72:60,60,true);
+                if(IsPlunge(Combo))EmitSwordCue(TrialCombatCue.SwordLanding,transform.position,swordHeading,transform.position,
+                    Combo==20?2:Combo);
+                else EmitCombat(TrialCombatCue.SandImpact,centre);
+                SwordArea(centre,3.1f,IsPlunge(Combo)?72:60,60,true);
                 if(Combo!=AirSandDive)return;
                 for(int i=0;i<12;i++)
                 {
@@ -420,14 +519,12 @@ namespace TomorinTrial
 
         void SwordSegment(Vector3 from,Vector3 to,float radius,float damage,float posture,HashSet<TrialFighter> hits,bool flowing=false,int? lightMove=null,int? finisherMoveId=null,float thunderPower=-1)
         {
-            Vector3 segment=to-from;
+            var strike=game.Strike(this).Segment(from,to,radius+.24f);
             foreach(var enemy in game.Opponents(this))
             {
                 if(!enemy || !enemy.Alive || hits.Contains(enemy))continue;
                 Vector3 torso=enemy.transform.position+Vector3.up;
-                float t=segment.sqrMagnitude>.0001f?Mathf.Clamp01(Vector3.Dot(torso-from,segment)/segment.sqrMagnitude):0;
-                float body=enemy is TrialEnemy foe?foe.BodyRadius:.28f;
-                if(Vector3.Distance(torso,from+segment*t)>radius+body+.24f || Physics.Linecast(from,torso,1,QueryTriggerInteraction.Ignore))continue;
+                if(!strike.Hits(enemy) || Physics.Linecast(from,torso,1,QueryTriggerInteraction.Ignore))continue;
                 hits.Add(enemy);
                 if(SwordDamage(enemy,damage,posture,false,flowing,lightMove,finisherMoveId,unblockable:thunderPower>=0) && thunderPower>=0)
                     ConductThunder(enemy,hits,thunderPower);
@@ -452,14 +549,12 @@ namespace TomorinTrial
                 float travel=TrialSwordFlight.Speed(flight.cue)*Mathf.Min(dt,flight.remaining);
                 bool wall=Physics.SphereCast(from,radius,flight.direction,out var contact,travel,1,QueryTriggerInteraction.Ignore);
                 Vector3 to=from+flight.direction*(wall?contact.distance:travel);
+                var strike=game.Strike(this).Segment(from,to,radius+.24f);
                 foreach(var enemy in game.Opponents(this))
                 {
                     if(!enemy || !enemy.Alive || flight.hits.Contains(enemy))continue;
                     Vector3 torso=enemy.transform.position+Vector3.up;
-                    Vector3 segment=to-from;
-                    float t=segment.sqrMagnitude>.0001f?Mathf.Clamp01(Vector3.Dot(torso-from,segment)/segment.sqrMagnitude):0;
-                    float body=enemy is TrialEnemy foe?foe.BodyRadius:.28f;
-                    if(Vector3.Distance(torso,from+segment*t)>radius+body+.24f)continue;
+                    if(!strike.Hits(enemy))continue;
                     if(Physics.Linecast(from,torso,1,QueryTriggerInteraction.Ignore))continue;
                     flight.hits.Add(enemy);SwordDamage(enemy,flight.damage,flight.posture,false,lightMove:flight.lightMove);
                 }
@@ -469,11 +564,12 @@ namespace TomorinTrial
         }
         void SwordArea(Vector3 point,float radius,float damage,float posture,bool finish)
         {
+            var strike=game.Strike(this).Ball(point,radius);
             foreach(var enemy in game.Opponents(this))
             {
                 if(!enemy || !enemy.Alive)continue;
                 Vector3 torso=enemy.transform.position+Vector3.up;
-                if(Vector3.Distance(point,torso)>radius || Physics.Linecast(point,torso,1,QueryTriggerInteraction.Ignore))continue;
+                if(!strike.Hits(enemy) || Physics.Linecast(point,torso,1,QueryTriggerInteraction.Ignore))continue;
                 SwordDamage(enemy,damage,posture,finish);
             }
         }
@@ -510,7 +606,7 @@ namespace TomorinTrial
             bool contactOnly=!flowing && IsSecondaryLightContact(lightMove??CurrentLightMove);
             float stop=finish?.052f:Combo==DoubleFang && swordEmissions==2 && !lightMove.HasValue?.032f:.012f;
             if(!flowing && !contactOnly)HoldCombat(stop);
-            if(!(enemy is TrialEnemy boss && boss.ResolveActive))enemy.HoldCombat(finish?.085f:.038f);
+            if(!(enemy is TrialEnemy boss && (boss.ResolveActive || boss.HumanPhase && boss.MaintainsInitiativeAgainst(this))))enemy.HoldCombat(finish?.085f:.038f);
             EmitCombat(flowing?TrialCombatCue.SwordFlowHit:!enemy.Alive?TrialCombatCue.Kill:finish?TrialCombatCue.FinisherHit:TrialCombatCue.Hit,enemy.transform.position+Vector3.up,contactOnly,stop);
             return true;
         }

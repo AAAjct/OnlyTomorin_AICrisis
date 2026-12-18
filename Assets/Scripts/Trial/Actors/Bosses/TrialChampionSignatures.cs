@@ -202,18 +202,14 @@ namespace TomorinTrial
             return false;
         }
         float HarborCurrentHalfWidth=>game.Level==TrialLevel.Taffy?TrialWorld.HarborHalfWidth:24;
-        bool InHarborCurrent(Vector3 point,int pulse)
-        {
-            return point.z>=1 && point.z<=49 && Mathf.Abs(point.x)<=HarborCurrentHalfWidth &&
-                (Mathf.Abs(point.x)<TrialWorld.HarborLaneEdge)==(pulse%2==1);
-        }
         void ContactHarborCurrent()
         {
             game.Effects.Sound("heavy",transform.position,.85f);
+            var strike=game.Strike(fighter);
+            ContactVolume(strike);
             foreach(var target in Targets)
             {
-                if(!target || !target.Alive || !InHarborCurrent(target.transform.position,beat) ||
-                    !target.OverlapsAttackHeight(0,1.2f))continue;
+                if(!target || !target.Alive || !strike.Hits(target))continue;
                 target.ReceiveHazardHit(fighter,Move.damage,40,true,transform.position-target.transform.position);
             }
         }
@@ -336,7 +332,8 @@ namespace TomorinTrial
                 {
                     h.position+=h.velocity*dt;
                     if(Physics.Linecast(before,h.position,1,QueryTriggerInteraction.Ignore)){Deactivate(h);return true;}
-                    foreach(var target in Targets)if(target && target.Alive && !h.hit.Contains(target) && SegmentDistance(target.transform.position+Vector3.up*.9f,before,h.position)<h.radius+.2f)
+                    var fist=game.Strike(fighter).Segment(before,h.position,h.radius);
+                    foreach(var target in Targets)if(target && target.Alive && !h.hit.Contains(target) && fist.Hits(target))
                     {h.hit.Add(target);target.ReceiveHazardHit(fighter,h.damage,25,h.unblockable,-h.velocity);}
                 }
             }
@@ -348,30 +345,23 @@ namespace TomorinTrial
                     game.Effects.Burst(h.position+Vector3.up*.2f,TrialChampionCatalog.Color(Kind),h.kind==ChampionHazardKind.SwordRain?14:8);
                     if(h.kind==ChampionHazardKind.SwordRain)game.Effects.Sound("swing",h.position,1.6f);
                 }
+                var strike=game.Strike(fighter);
+                float elapsed=h.age-h.aux;
+                if(h.kind==ChampionHazardKind.SwordRain && elapsed<.22f)strike.Arc(h.position,Vector3.forward,h.radius+.12f,180,0,4.5f);
+                else if(h.kind==ChampionHazardKind.MoonEcho && elapsed<.22f)strike.Ring(h.position,h.radius+.12f);
+                else if((h.kind==ChampionHazardKind.StarEdge || h.kind==ChampionHazardKind.FeatherCut) && elapsed<.3f)
+                    strike.Segment(h.position,h.endpoint,h.radius+.22f);
+                else if(h.kind==ChampionHazardKind.SilkKnot)
+                    strike.Segment(h.position,Vector3.Lerp(h.position,h.endpoint,Mathf.Clamp01(elapsed/1.4f)),.42f);
+                else if(h.kind==ChampionHazardKind.FrostRail)
+                    strike.Segment(h.position,h.position+h.velocity*Mathf.Min(h.limit,elapsed*13),h.radius+.2f);
                 foreach(var target in Targets)
                 {
-                    if(!target || !target.Alive || h.hit.Contains(target))continue;
-                    if(h.kind!=ChampionHazardKind.SwordRain && !target.OverlapsAttackHeight(h.position.y-.1f,h.position.y+.3f))continue;
-                    if(h.kind==ChampionHazardKind.SwordRain && !target.OverlapsAttackHeight(h.position.y,h.position.y+4.5f))continue;
-                    Vector3 p=Planar(target.transform.position);
-                    bool hit=false;
-                    if(h.kind==ChampionHazardKind.SwordRain || h.kind==ChampionHazardKind.MoonEcho)hit=Planar(p-h.position).sqrMagnitude<(h.radius+.12f)*(h.radius+.12f) && h.age<h.aux+.22f;
-                    else if(h.kind==ChampionHazardKind.StarEdge || h.kind==ChampionHazardKind.FeatherCut)hit=SegmentDistance(p+Vector3.up*.075f,h.position,h.endpoint)<h.radius+.22f && h.age<h.aux+.3f;
-                    else if(h.kind==ChampionHazardKind.SilkKnot)
-                    {
-                        Vector3 end=Vector3.Lerp(h.position,h.endpoint,Mathf.Clamp01((h.age-h.aux)/1.4f));
-                        hit=SegmentDistance(p+Vector3.up*.075f,h.position,end)<.42f;
-                    }
-                    else if(h.kind==ChampionHazardKind.FrostRail)
-                    {
-                        float length=Mathf.Min(h.limit,(h.age-h.aux)*13);
-                        Vector3 end=h.position+h.velocity*length;
-                        hit=SegmentDistance(p+Vector3.up*.07f,h.position,end)<h.radius+.2f;
-                    }
-                    if(!hit || Physics.Linecast(h.position+Vector3.up*.6f,target.transform.position+Vector3.up*.6f,1,QueryTriggerInteraction.Ignore))continue;
+                    if(!target || !target.Alive || h.hit.Contains(target) || !strike.Hits(target))continue;
+                    if(Physics.Linecast(h.position+Vector3.up*.6f,target.transform.position+Vector3.up*.6f,1,QueryTriggerInteraction.Ignore))continue;
                     h.hit.Add(target);
                     bool damaged=target.ReceiveHazardHit(fighter,h.damage,30,h.unblockable,h.position-target.transform.position);
-                    if(damaged && h.kind==ChampionHazardKind.SilkKnot)target.ApplyCombatImpulse(Planar(h.endpoint-p).normalized*5);
+                    if(damaged && h.kind==ChampionHazardKind.SilkKnot)target.ApplyCombatImpulse(Planar(h.endpoint-target.transform.position).normalized*5);
                 }
             }
             if(h.active)DrawHazard(h);return true;

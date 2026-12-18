@@ -7,11 +7,13 @@ namespace TomorinTrial
 
     public abstract class TrialFighter : MonoBehaviour
     {
-        public float Health { get; protected set; }
+        float health,stamina,posture;
+        internal bool PinHealth,PinEnergy;
+        public float Health { get=>health; protected set{if(!PinHealth || health<=0)health=value;} }
         public float MaxHealth { get; protected set; }
-        public float Stamina { get; protected set; }
+        public float Stamina { get=>PinEnergy?MaxStamina:stamina; protected set=>stamina=PinEnergy?MaxStamina:value; }
         public float MaxStamina { get; protected set; }
-        public float Posture { get; protected set; }
+        public float Posture { get=>PinEnergy?0:posture; protected set=>posture=PinEnergy?0:value; }
         public float PostureLimit { get; protected set; } = 100;
         public FighterAction Action { get; protected set; }
         public float ActionTime { get; protected set; }
@@ -25,23 +27,22 @@ namespace TomorinTrial
         protected void ClearCombatHold(){combatFreezeUntil=0;}
         public bool Alive => Health > 0;
         public float Progress => ActionDuration > 0 ? Mathf.Clamp01(ActionTime / ActionDuration) : 0;
-        public bool AttackActive
+        public bool AttackActive=>AttackActiveSince(Progress);
+        protected bool AttackActiveSince(float from)
         {
-            get
-            {
-                if(this is not TrialPlayer)return Action is FighterAction.Light or FighterAction.Heavy && Progress>=.33f && Progress<=.63f;
-                if(!TrialPlayer.HasSwordContact(Combo))return false;
-                if(Action==FighterAction.Light)return Progress>=(TrialPlayer.IsAdvancingCut(Combo)?.30f:.22f) && Progress<=.54f;
-                if(Action!=FighterAction.Heavy && !(Action==FighterAction.Dodge && Combo==7))return false;
-                float start=Combo switch {TrialPlayer.ChaseRoll=>.47f,TrialPlayer.MountainBreak=>.44f,_=>.33f};
-                return Progress>=start && Progress<=.63f;
-            }
+            if(this is not TrialPlayer)return Action is FighterAction.Light or FighterAction.Heavy && Progress>=.33f && Progress<=.63f;
+            if(!TrialPlayer.HasSwordContact(Combo))return false;
+            if(Action==FighterAction.Light)return Progress>=TrialPlayer.ContactBeat(false,Combo) && Progress<=.54f;
+            if(Action!=FighterAction.Heavy && !(Action==FighterAction.Dodge && Combo==7))return false;
+            if(TrialPlayer.GroundHeavy(Combo))return TrialRig.HeavyActive(Combo,from,Progress);
+            float start=TrialPlayer.ContactBeat(true,Combo);
+            return Progress>=start && Progress<=.63f;
         }
         public bool Invulnerable
         {
             get
             {
-                if(this is TrialEnemy enemy && (enemy.BreakoutInvulnerable || enemy.Boss && enemy.Boss.Diving || enemy.Champion &&
+                if(this is TrialEnemy enemy && (enemy.ChangingStage || enemy.BreakoutInvulnerable || enemy.Boss && enemy.Boss.Diving || enemy.Champion &&
                     (enemy.Champion.Evading || enemy.Champion.Introducing)))return true;
                 var player=this as TrialPlayer;
                 if(Action==FighterAction.Dodge)
@@ -125,7 +126,7 @@ namespace TomorinTrial
             if(game && game.Effects)
             {
                 if(Health<previousHealth)HoldCombat(Alive?.04f:.09f);
-                if(Health<previousHealth && !state.spellExecuted){game.Effects.Burst(transform.position+Vector3.up,new Color(1,.65f,.23f),18);game.Effects.Sound(Alive?"hit":"death",transform.position);}
+                if(Health<previousHealth && !state.spellExecuted){game.Effects.Burst(transform.position+Vector3.up,new Color(1,.65f,.23f),18);game.Effects.Sound(!Alive?"death":this is TrialEnemy target && target.IsBoss?"bladeContact":"hit",transform.position);}
                 if((Action==FighterAction.Light||Action==FighterAction.Heavy)&&(Action!=previousAction||Combo!=previousCombo))
                 {
                     if(this is TrialPlayer)game.Effects.MoveSound(Combo,Action==FighterAction.Heavy,transform.position);
@@ -253,8 +254,9 @@ namespace TomorinTrial
             if(spellExecution)return;
             if(!(this is TrialEnemy fish && fish.Boss))hitFlash = .16f;
             game.Effects.Burst(transform.position + Vector3.up * 1.05f, new Color(1,.65f,.23f), 18);
-            game.Effects.Sound(Health <= 0 ? "death" : "hit", transform.position);
-            if(!TrialNetworkManager.SessionActive || this==game.Player || attacker==game.Player)game.CameraRig.Kick(.13f);
+            bool bossContact=this is TrialEnemy target && target.IsBoss && attacker is TrialPlayer;
+            game.Effects.Sound(Health <= 0 ? "death" : bossContact ? "bladeContact" : "hit", transform.position);
+            if(this==game.Player)game.CameraRig.Kick(.13f);
             if(this is TrialEnemy runEnemy && attacker is TrialPlayer runPlayer)runPlayer.OnRunHit(runEnemy,previousHealth-Health);
         }
     }

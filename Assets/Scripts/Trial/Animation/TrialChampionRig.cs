@@ -130,6 +130,7 @@ namespace TomorinTrial
         }
         void LateUpdate()
         {
+            if(fighter is TrialEnemy held && held.Frozen && held.Alive)return;
             if(kind==ChampionKind.Remnant){if(weapon)weapon.gameObject.SetActive(!brain.WeaponAway);if(trail)trail.emitting=brain.RemnantBladePassing;return;}
             if(!fighter || fighter.CombatFrozen || Time.deltaTime<=0)return;
             float dt=Time.deltaTime;clock+=dt;
@@ -138,8 +139,8 @@ namespace TomorinTrial
             gait+=distance*Mathf.PI*2/strideCycle;locomotion=Mathf.MoveTowards(locomotion,Mathf.Clamp01(distance/Mathf.Max(.001f,dt)/5),dt*12);
             Vector3 local=actor.InverseTransformDirection(displacement/Mathf.Max(.001f,dt));
             localMotion=Vector2.Lerp(localMotion,new Vector2(local.x,local.z).normalized,1-Mathf.Exp(-16*dt));
-            int move=!fighter.Alive?-7:brain.TerraceChangingPhase?-9:fighter.Vulnerable || fighter.Flinching?-6:brain.Attacking?brain.MoveIndex:fighter.Guarding?-5:-1;
-            Pose(move,!fighter.Alive || move==-6?fighter.Progress:move==-9?brain.TerracePhaseProgress:brain.Attacking?brain.AnimationBeat:0,locomotion,fighter.Vulnerable || fighter.Flinching,clock);
+            int move=!fighter.Alive?-7:brain.PhasePose>0?-9:fighter.Vulnerable || fighter.Flinching?-6:brain.Attacking?brain.MoveIndex:fighter.Guarding?-5:-1;
+            Pose(move,!fighter.Alive || move==-6?fighter.Progress:move==-9?brain.PhasePose:brain.Attacking?brain.AnimationBeat:0,locomotion,fighter.Vulnerable || fighter.Flinching,clock);
             if(trail)trail.emitting=brain.TerraceDuel?brain.TerraceActive:brain.Attacking && !brain.WindingUp && !brain.Recovering;
         }
         public void Pose(int move,float p,float movement,bool stagger,float time)

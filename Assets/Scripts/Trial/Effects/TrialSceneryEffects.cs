@@ -145,7 +145,7 @@ namespace TomorinTrial
             if(relicFragments)relicFragments.Clear();
         }
 
-        internal bool BreakMarket(Vector3 from,Vector3 to,Vector3 travel,Bounds? support=null,bool frontCut=false)
+        internal bool BreakMarket(Vector3 from,Vector3 to,Vector3 travel,bool ember,Bounds? support=null,bool frontCut=false)
         {
             Vector3 delta=to-from;
             var ray=new Ray(from,delta);
@@ -203,10 +203,11 @@ namespace TomorinTrial
                     Color tint=batch.colors[i];
                     var point=shape.ClosestPoint(ray.GetPoint(d));
                     if(!hit && !support.HasValue)Sound(batch.fruit?"hit":batch.wood?"woodCut":"potCrack",point,.94f+.04f*(i%4));
+                    if(!hit && !support.HasValue)ContactSparks(point,motion,-delta.normalized,ember,batch.wood?10:7);
                     if(batch.wood)
                     {
                         WoodMist(point,delta.normalized);
-                        BreakMarket(shape.center,shape.center+Vector3.up,travel,shape);
+                        BreakMarket(shape.center,shape.center+Vector3.up,travel,ember,shape);
                     }
                     else if(!batch.fruit && !support.HasValue)EmitChips(point,delta.normalized,Color.Lerp(tint,new Color(.89f,.81f,.66f),.4f),6,.045f);
                     dirty=hit=true;
@@ -237,7 +238,33 @@ namespace TomorinTrial
             batch.reeds.sharedMesh=batch.remainingReeds;
         }
 
-        void RelicBurst(Vector3 origin,Vector3 normal,Vector3 tangent,bool ember,bool metal)
+        internal void SurfaceFeedback(TrialPlayer actor,bool prop)
+        {
+            if(actor!=game.Player || actor.CombatFrozen)return;
+            bool heavy=actor.Action==FighterAction.Heavy;
+            if(!TrialNetworkManager.SessionActive)
+                actor.HoldCombat(heavy?.083f:prop?.056f:.042f);
+            game.CameraRig.Kick(heavy?.46f:prop?.31f:.24f);
+            Rumble(heavy?.54f:.23f,.5f,heavy?.12f:.074f);
+        }
+
+        void ContactSparks(Vector3 point,Vector3 tangent,Vector3 normal,bool ember,int count)
+        {
+            if(TrialGraphicsBudget.Performance)count=(count+1)/2;
+            var across=Vector3.Cross(normal,tangent);
+            for(int i=0;i<count;i++)
+            {
+                var flight=normal*(1+i%4*.67f)+tangent*(i%4==0?-2:3+i%6)+across*Mathf.Sin(i*2.4f)*2;
+                bladeSparks.Emit(new ParticleSystem.EmitParams{
+                    position=point+normal*.04f,velocity=flight,
+                    startLifetime=.095f+i%6*.034f,startSize=.031f+i%5*.009f,
+                    startColor=ember?new Color(1,i%5==0?.26f:.028f,.034f):new Color(.08f,i%5==0?.82f:.57f,1)},1);
+            }
+        }
+
+        internal Texture BladeMist=>vaporTexture;
+
+        void PrepareFragments()
         {
             if(!relicFragments)
             {
@@ -251,6 +278,28 @@ namespace TomorinTrial
                 relicImpact=new Material(Resources.Load<Shader>("Trial/VFX/RelicImpact"));
                 relicFragments.GetComponent<ParticleSystemRenderer>().sharedMaterial=relicImpact;
             }
+        }
+
+        internal void BladeMote(Vector3 point,Vector3 tangent,bool ember,int index)
+        {
+            PrepareFragments();
+            float drift=Mathf.Sin(index*3.73f);
+            var rise=Vector3.up*(ember?1.45f+drift:.23f+drift*.82f);
+            relicFragments.Emit(new ParticleSystem.EmitParams{
+                position=point+Vector3.up*(.064f*drift),
+                velocity=tangent*(1.32f+drift)+rise,
+                startLifetime=.17f+.036f*(index%5),startSize=(ember?.079f:.086f)+.031f*drift,
+                startColor=ember?Color.red:Color.blue,rotation=index*137.5f,angularVelocity=drift*310},1);
+            if(index%4==1)
+                vapor.Emit(new ParticleSystem.EmitParams{
+                    position=point,velocity=rise*.35f+tangent*.64f,
+                    startSize=.45f+.11f*drift,startLifetime=.18f+.07f*drift,
+                    startColor=ember?new Color(1,.035f,.012f,.34f):new Color(.42f,.84f,1,.54f)},1);
+        }
+
+        void RelicBurst(Vector3 origin,Vector3 normal,Vector3 tangent,bool ember,bool metal)
+        {
+            PrepareFragments();
             if(!InkMainMenu.ReducedMotion)
             {
                 contactLight.transform.position=origin+normal*.24f;
@@ -263,7 +312,8 @@ namespace TomorinTrial
                     startLifetime=.14f,startSize=.88f,rotation=Random.Range(-35,35),startColor=ember?Color.yellow:Color.cyan},1);
             }
             var side=Vector3.Cross(normal,tangent);
-            int count=metal?52:42;
+            ContactSparks(origin,tangent,normal,ember,metal?30:19);
+            int count=TrialGraphicsBudget.Performance?8:16;
             for(int i=0;i<count;i++)
             {
                 bool fleck=i%3!=0;
@@ -358,10 +408,25 @@ namespace TomorinTrial
                 var shrink=chips.sizeOverLifetime;shrink.enabled=true;
                 shrink.size=new ParticleSystem.MinMaxCurve(1,new AnimationCurve(new Keyframe(0,1),new Keyframe(.73f,1),new Keyframe(1,0)));
                 chipMesh=new Mesh{name="Scenery shard"};
-                chipMesh.vertices=new[]{new Vector3(-.6f,-.2f,0),new Vector3(.56f,-.14f,0),new Vector3(.21f,.35f,0),new Vector3(.07f,.1f,.21f)};
-                chipMesh.triangles=new[]{0,2,1,0,1,3,1,2,3,2,0,3};
+                // Split the faces so each flying chip catches a different amount of light.
+                Vector3[] corners={new(-.54f,-.16f,-.30f),new(.41f,-.29f,-.25f),new(.35f,-.21f,.33f),
+                    new(-.35f,-.14f,.26f),new(-.32f,.32f,-.13f),new(.24f,.18f,-.23f),new(.12f,.28f,.25f)};
+                int[] faces={0,1,2,0,2,3,0,4,5,0,5,1,1,5,6,1,6,2,2,6,3,3,6,4,3,4,0,4,6,5};
+                var vertices=new Vector3[faces.Length];
+                var shades=new Color[faces.Length];
+                for(int i=0;i<faces.Length;i++)
+                {
+                    vertices[i]=corners[faces[i]];
+                    float shade=.35f+.65f*((i/3*7)%10)/9;
+                    shades[i]=new Color(shade,shade,shade);
+                    faces[i]=i;
+                }
+                chipMesh.vertices=vertices;
+                chipMesh.triangles=faces;
+                chipMesh.colors=shades;
                 chipMesh.RecalculateNormals();
                 var renderer=chips.GetComponent<ParticleSystemRenderer>();
+                renderer.sharedMaterial=particles;
                 renderer.renderMode=ParticleSystemRenderMode.Mesh;renderer.mesh=chipMesh;
             }
             for(int i=0;i<count;i++)

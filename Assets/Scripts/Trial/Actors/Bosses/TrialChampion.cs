@@ -91,6 +91,8 @@ namespace TomorinTrial
         TrialEnemy fighter;
         TrialGame game;
         int beat,sequence,previous=-1,phaseAnnounced=1;
+        const float PhaseDuration=.95f;
+        internal float PhasePose=>TerraceDuel?TerracePhaseProgress:Mathf.Clamp01(phaseAge/PhaseDuration);
         float cooldown=1.0f,phaseAge,aimLockedAt,mobilityAge,mobilityDuration,mobilityCooldown,evasionCooldown,decisionClock,pressureAge;
         Vector3 mobilityDirection,steering;
         float mobilitySpeed;
@@ -192,7 +194,7 @@ namespace TomorinTrial
             if(Phase>phaseAnnounced && !Attacking && !fighter.ResolveActive)
             {
                 phaseAge+=dt;fighter.BossMotion(0);
-                if(phaseAge<.95f){if(phaseAge<=dt){if(!IsRemnant)game.Hud.Notify(TrialChampionCatalog.Name(Kind)+" · "+(Phase==3?"决意终式":"二阶段解放"),2);game.Effects.Burst(transform.position+Vector3.up,TrialChampionCatalog.Color(Kind),40);if(fighter==game.Player.Target)game.CameraRig.CombatFrame(fighter,.7f,.5f);}return;}
+                if(phaseAge<PhaseDuration){if(phaseAge<=dt){if(!IsRemnant)game.Hud.Notify(TrialChampionCatalog.Name(Kind)+" · "+(Phase==3?"决意终式":"二阶段解放"),2);game.Effects.Burst(transform.position+Vector3.up,TrialChampionCatalog.Color(Kind),40);if(fighter==game.Player.Target)game.CameraRig.CombatFrame(fighter,.7f,.5f);}return;}
                 phaseAnnounced=Phase;phaseAge=0;cooldown=.35f;
                 if(Kind==ChampionKind.Taffy){BeginMove(Phase==3?7:4);return;}
             }
@@ -329,6 +331,23 @@ namespace TomorinTrial
             if(anonBlinkQueued){anonBlinkQueued=false;if(TryBlinkBehind())nextMove=2;}
             if(nextMove>=0)BeginMove(nextMove);
         }
+        internal int TestCount=>TerraceDuel?terraceAttacks.Length:TrialChampionCatalog.SkillCount;
+        internal string TestName(int i)
+        {
+            if(TerraceDuel)return terraceAttacks[i].Move.name;
+            var move=TrialChampionCatalog.Move(Kind,i);
+            string action=move.shape switch
+            {
+                ChampionShape.Cut=>"挥砍",ChampionShape.Thrust=>"突刺",ChampionShape.Leap=>"跳砸",
+                ChampionShape.Dive=>"俯冲",ChampionShape.Grab=>"抓取",ChampionShape.Counter=>"反击",
+                ChampionShape.Stomp=>"踩地",ChampionShape.DashCut=>"冲刺斩",ChampionShape.Snipe=>"狙击",
+                ChampionShape.Bullets or ChampionShape.Pellets or ChampionShape.SlideVolley=>"弹幕",
+                ChampionShape.Vacuum=>"吸附",ChampionShape.Mark=>"定点轰击",ChampionShape.Ring or ChampionShape.Annulus=>"环形攻击",
+                ChampionShape.BladeWave=>"剑气",ChampionShape.SweepRay=>"横扫射线",ChampionShape.Mine=>"地雷",
+                ChampionShape.Spiral=>"旋转攻击",_=>""
+            };
+            return action.Length==0?move.name:action+" · "+move.name;
+        }
         public void BeginMove(int index)
         {
             if(!fighter.Alive)return;
@@ -427,10 +446,10 @@ namespace TomorinTrial
             trace.enabled=true;
             trace.startColor=trace.endColor=TrialChampionCatalog.Color(Kind);
             trace.SetPosition(0,transform.position+Vector3.up);trace.SetPosition(1,(shape==ChampionShape.Leap||shape==ChampionShape.Mark?aim:transform.position+heading*Move.range)+Vector3.up*.9f);
-            float contactBase=transform.position.y,contactTop=contactBase+ContactHeight(shape);
+            var strike=game.Strike(fighter);ContactVolume(strike);
             foreach(var target in Targets)
             {
-                if(!target || !target.Alive || !target.OverlapsAttackHeight(contactBase,contactTop) || !Contains(target.transform.position) || contacted.Contains(target))continue;
+                if(!target || !target.Alive || !strike.Hits(target) || contacted.Contains(target))continue;
                 if(Physics.Linecast(transform.position+Vector3.up,target.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))continue;
                 contacted.Add(target);
                 bool hit=target.ReceiveHit(fighter,Move.damage,40,Move.Unblockable);
@@ -449,21 +468,48 @@ namespace TomorinTrial
             return TrialFighter.GroundMeleeHeight;
         }
         static bool IsGroundShape(ChampionShape shape)=>IsAerialStrike(shape) || shape==ChampionShape.Mark || shape==ChampionShape.Annulus || shape==ChampionShape.Stomp || shape==ChampionShape.Vacuum || shape==ChampionShape.CrossLine;
+#if UNITY_EDITOR
         public bool Contains(Vector3 point)
         {
             if(TerraceDuel)return Attacking && TerraceContains(point);
-            Vector3 delta=Planar(point-transform.position);float distance=delta.magnitude;float range=Mathf.Max(.2f,Move.range-.18f);
+            var probe=new TrialStrike{probe=point};
+            ContactVolume(probe);
+            return probe.inside;
+        }
+#endif
+        void ContactVolume(TrialStrike b)
+        {
+            var p=transform.position;
+            float range=Mathf.Max(.2f,Move.range-.18f),height=ContactHeight(Move.shape);
             switch(Move.shape)
             {
-                case ChampionShape.HarborCurrent:return InHarborCurrent(point,beat);
-                case ChampionShape.Leap:case ChampionShape.Dive:case ChampionShape.TwinPincer:case ChampionShape.Mark:case ChampionShape.Mine:case ChampionShape.Snare:case ChampionShape.Pillars:return Planar(point-aim).sqrMagnitude<range*range;
-                case ChampionShape.Annulus:return distance>=Move.inner+.10f && distance<=range;
-                case ChampionShape.Stomp:case ChampionShape.Vacuum:return distance<=range;
-                case ChampionShape.Fissure:return Planar(point-(origin+heading*Move.range*(beat+1)/Move.beats)).sqrMagnitude<1.72f*1.72f;
-                case ChampionShape.CrossLine:return distance<=range && (Mathf.Abs(Vector3.Dot(delta,heading))<.70f || Mathf.Abs(Vector3.Dot(delta,Vector3.Cross(Vector3.up,heading)))<.70f);
+                case ChampionShape.HarborCurrent:
+                    float edge=TrialWorld.HarborLaneEdge;
+                    if(beat%2==1)b.Box(new Vector3(0,.6f,25),new Vector3(2*edge,1.2f,48),Quaternion.identity);
+                    else for(int side=-1;side<=1;side+=2)
+                        b.Box(new Vector3(side*(edge+HarborCurrentHalfWidth)*.5f,.6f,25),new Vector3(HarborCurrentHalfWidth-edge,1.2f,48),Quaternion.identity);
+                    break;
+                case ChampionShape.Leap:case ChampionShape.Dive:case ChampionShape.TwinPincer:case ChampionShape.Mark:
+                case ChampionShape.Mine:case ChampionShape.Snare:case ChampionShape.Pillars:
+                    b.Arc(aim,Vector3.forward,range,180,0,height);break;
+                case ChampionShape.Stomp:case ChampionShape.Vacuum:case ChampionShape.Annulus:
+                    b.Arc(p,Vector3.forward,range,180,Move.shape==ChampionShape.Annulus?Move.inner+.1f:0,height);break;
+                case ChampionShape.Fissure:
+                    b.Ring(origin+heading*Move.range*(beat+1)/Move.beats,1.72f);break;
+                case ChampionShape.CrossLine:
+                    b.Box(p+Vector3.up*(height*.5f),new Vector3(1.4f,height,2*range),Quaternion.LookRotation(heading));
+                    b.Box(p+Vector3.up*(height*.5f),new Vector3(2*range,height,1.4f),Quaternion.LookRotation(heading));break;
                 case ChampionShape.Thrust:case ChampionShape.Lash:case ChampionShape.Snipe:case ChampionShape.Tether:
-                    float along=Vector3.Dot(delta,heading);return along>=-.3f && along<=range && Mathf.Abs(Vector3.Dot(delta,Vector3.Cross(Vector3.up,heading)))<=Mathf.Max(.36f,along*Mathf.Tan(Mathf.Max(1,Move.angle*.5f-3)*Mathf.Deg2Rad));
-                default:return distance>=Move.inner+.10f && distance<=range && Vector3.Angle(heading,delta)<=Mathf.Max(1,Move.angle-4);
+                    float slope=Mathf.Tan(Mathf.Max(1,Move.angle*.5f-3)*Mathf.Deg2Rad);
+                    float depth=(range+.3f)/8;
+                    for(int i=0;i<8;i++)
+                    {
+                        float z=depth*(i+.5f)-.3f;
+                        b.Box(p+heading*z+Vector3.up*(height*.5f),new Vector3(2*Mathf.Max(.36f,z*slope),height,depth),Quaternion.LookRotation(heading));
+                    }
+                    break;
+                case ChampionShape.Bullets:case ChampionShape.Flight:case ChampionShape.Ring:break;
+                default:b.Arc(p,heading,range,Move.angle-4,Move.inner+.1f,height);break;
             }
         }
         void SpawnHazard(Vector3 point,Vector3 velocity,bool ring)
@@ -481,19 +527,19 @@ namespace TomorinTrial
                 if(h.ring)h.radius+=8*dt;else h.position+=h.velocity*dt;
                 if(h.age>h.lifetime || h.ring && h.radius>h.limit || !h.ring && Physics.Linecast(before,h.position,1,QueryTriggerInteraction.Ignore))
                 {h.active=false;h.line.enabled=false;continue;}
+                var strike=game.Strike(fighter);
+                if(h.ring)strike.Ring(h.position,h.radius+.24f,Mathf.Max(0,h.radius-.24f-8*dt));
+                else strike.Segment(before,h.position,h.radius);
                 foreach(var target in Targets)
                 {
-                    if(!target || !target.Alive || h.hit.Contains(target))continue;
-                    bool contact=h.ring?target.OverlapsAttackHeight(h.position.y-.1f,h.position.y+.3f) && Mathf.Abs(Planar(target.transform.position-h.position).magnitude-h.radius)<.24f+8*dt:SegmentDistance(target.transform.position+Vector3.up*1.05f,before,h.position)<.34f;
-                    if(!contact)continue;h.hit.Add(target);
+                    if(!target || !target.Alive || h.hit.Contains(target) || !strike.Hits(target))continue;
+                    h.hit.Add(target);
                     target.ReceiveHazardHit(fighter,h.damage,30,h.unblockable,h.ring?h.position-target.transform.position:-h.velocity);
                     if(!h.ring){h.active=false;h.line.enabled=false;break;}
                 }
                 if(h.active)DrawHazard(h);
             }
         }
-        static float SegmentDistance(Vector3 p,Vector3 a,Vector3 b)
-        {Vector3 ab=b-a;return Vector3.Distance(p,a+ab*Mathf.Clamp01(Vector3.Dot(p-a,ab)/Mathf.Max(.0001f,ab.sqrMagnitude)));}
         void DrawHazard(Hazard h)
         {
             DrawSignatureProp(h);
@@ -562,10 +608,10 @@ namespace TomorinTrial
             bool contactBeat=state.move>=0 && state.beat>0 && (state.move!=MoveIndex || state.beat!=beat || state.age+.1f<Age);
             bool newEvade=state.mobility!=0 && ((byte)Mobility!=state.mobility || state.mobilityAge+.05f<mobilityAge);
             bool newMove=state.move>=0 && (state.move!=MoveIndex || state.age+.1f<Age || state.beat!=beat);
-            MoveIndex=state.move;Phase=state.phase;beat=state.beat;Age=state.age+advance;cooldown=state.cooldown;aim=state.aim;heading=state.heading;origin=state.origin;
+            MoveIndex=state.move;Phase=state.phase;phaseAge=state.terracePhase;beat=state.beat;Age=state.age+advance;cooldown=state.cooldown;aim=state.aim;heading=state.heading;origin=state.origin;
             if(TerraceDuel)
             {
-                terraceWindup=state.terraceWindup;terraceRecovery=state.terraceRecovery;phaseAge=state.terracePhase;terraceSideSign=state.terraceSide;terraceOutcome=(TerraceOutcome)state.terraceOutcome;
+                terraceWindup=state.terraceWindup;terraceRecovery=state.terraceRecovery;terraceSideSign=state.terraceSide;terraceOutcome=(TerraceOutcome)state.terraceOutcome;
                 if(newMove && Attacking)PlayTerraceTell();
                 if(contactBeat && Attacking)game.Effects.Sound("swing",transform.position,1.1f);
                 DrawTerraceCut();

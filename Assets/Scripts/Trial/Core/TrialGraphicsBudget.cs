@@ -22,6 +22,7 @@ namespace TomorinTrial
             runtime=Instantiate(original);runtime.name=original.name+" (runtime budget)";
             // Bound the 3D pixel cost on high-DPI phones without scaling the overlay UI.
             runtime.renderScale=Performance?Mathf.Min(.75f,720f/Mathf.Max(1,Mathf.Min(Screen.width,Screen.height))):1;
+            if(Performance)runtime.msaaSampleCount=1;
             runtime.shadowDepthBias=Mathf.Max(.65f,runtime.shadowDepthBias);
             runtime.cascadeBorder=.2f;
             runtime.shadowDistance=Performance?18:26;
@@ -47,12 +48,11 @@ namespace TomorinTrial
             if(runtime && !Performance)
             {
                 bool world=SceneManager.GetActiveScene().name=="TomorinWorld";
-                // Supersample the world up to 1440p on a 16:9 display, keeping native resolution above it.
-                runtime.renderScale=world?Mathf.Clamp(1440f/Mathf.Max(1,Screen.height),1,4f/3f):1;
+                runtime.renderScale=world && !HighRefresh?Mathf.Clamp(1440f/Mathf.Max(1,Screen.height),1,4f/3f):1;
                 runtime.msaaSampleCount=world?1:original.msaaSampleCount;
-                runtime.shadowDistance=world?32:26;
-                runtime.shadowCascadeCount=world?2:HighRefresh?1:2;
-                runtime.mainLightShadowmapResolution=world?2048:HighRefresh?1024:original.mainLightShadowmapResolution;
+                runtime.shadowDistance=world && !HighRefresh?32:26;
+                runtime.shadowCascadeCount=HighRefresh?1:2;
+                runtime.mainLightShadowmapResolution=HighRefresh?1024:world?2048:original.mainLightShadowmapResolution;
             }
             foreach(var camera in Camera.allCameras)ApplyCamera(camera);
             foreach(var volume in FindObjectsByType<Volume>())
@@ -64,7 +64,7 @@ namespace TomorinTrial
             if(!Performance && camera.gameObject.scene.name=="TomorinWorld" && camera.CompareTag("MainCamera"))
             {
                 data.antialiasing=AntialiasingMode.TemporalAntiAliasing;
-                data.taaSettings.quality=TemporalAAQuality.VeryHigh;
+                data.taaSettings.quality=HighRefresh?TemporalAAQuality.Medium:TemporalAAQuality.VeryHigh;
                 data.taaSettings.baseBlendFactor=.88f;
                 data.taaSettings.mipBias=0;
                 data.taaSettings.contrastAdaptiveSharpening=.55f;

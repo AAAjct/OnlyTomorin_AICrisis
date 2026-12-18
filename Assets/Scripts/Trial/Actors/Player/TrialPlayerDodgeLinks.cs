@@ -17,33 +17,36 @@ namespace TomorinTrial
         float dodgeLinkRemaining,dodgeCarryRemaining;
         float nextDodgeAt;
         Vector3 dodgeCarryVelocity;
-        Vector3 bufferedDodgeDirection;
-        bool bufferedDodgeTurns;
+        Vector2 bufferedDodgeMove;
         bool dodgeGuardQueued;
         bool guardWasHeld,guardPressedThisTick;
         internal float DodgeSafeStart=>TerraceRules?.04f:.025f;
         internal float DodgeSafeEnd=>TerraceRules && Combo!=ParryDodge?.23f:DodgeInvulnerabilityEnd;
-        const float RollDuration=.50f;
+        const float StepDuration=.50f;
         Vector3 DodgeVelocityAt(float progress)
         {
-            // Keep the spinning attack's timing and range separate from the roll.
+            // Keep the spinning attack's timing and range separate from the step.
             if(Combo==7)return dodgeDirection*Mathf.Lerp(TerraceRules?9.6f:13.2f,1.8f,Mathf.SmoothStep(0,1,progress))
                 *((TerraceRules?.43f:.44f)/ActionDuration);
             float distance=TerraceRules?3.2f:4.2f;
-            return dodgeDirection*(distance/RollDuration)*(Combo==ParryDodge?2:1)*Mathf.Lerp(1.35f,.65f,Mathf.SmoothStep(0,1,progress));
+            // Both terms integrate to one. Push off quickly, then coast into the plant.
+            float t=Mathf.Clamp01(progress),remaining=1-t;
+            float speed=.35f*2*remaining+.65f*20*t*remaining*remaining*remaining;
+            return dodgeDirection*(distance/StepDuration)*(Combo==ParryDodge?2:1)*speed;
         }
         float perfectDodgeActionTime,perfectGhostUntil;
-        int perfectGhostCount;
+        float nextPerfectGhostAt;
         Vector3 perfectGhostPosition;
         float PerfectDodgeSpeed=>perfectDodgeAwarded?1+1.2f*(1-Mathf.Clamp01((ActionTime-perfectDodgeActionTime)/.115f)):1;
-        float DodgeLightLinkAge=>perfectDodgeAwarded && Time.time<blinkReadyUntil
-            ?Mathf.Max(.07f,perfectDodgeActionTime+.025f):DodgeLightLinkTime;
+        float DodgeLightLinkAge=>perfectDodgeAwarded
+            ?Mathf.Max(.07f,perfectDodgeActionTime+.025f):BasicAttacksOnly?.24f:DodgeLightLinkTime;
 
         internal void ShowPerfectDodge(Vector3 contact)
         {
             perfectGhostPosition=contact;
-            perfectGhostCount=0;
-            perfectGhostUntil=Time.unscaledTime+.55f;
+            game.Effects.PerfectDodgeAfterimage(this,contact-transform.position,true);
+            nextPerfectGhostAt=Time.unscaledTime+.055f;
+            perfectGhostUntil=Time.unscaledTime+.62f;
         }
 
         internal void SamplePerfectDodgeTrail()
@@ -55,34 +58,28 @@ namespace TomorinTrial
             if(Action!=FighterAction.Dodge && !driving)
             {
                 // The combat cue can reach a peer just before its dodge snapshot.
-                if(perfectGhostCount>0)ClearPerfectDodgeTrail();
+                if(Time.unscaledTime>=nextPerfectGhostAt)ClearPerfectDodgeTrail();
                 return;
             }
 
+            if(Time.unscaledTime<nextPerfectGhostAt)return;
             var position=transform.position;
-            if((position-perfectGhostPosition).sqrMagnitude>16f){ClearPerfectDodgeTrail();return;}
-            bool limited=Application.isMobilePlatform || TrialGraphicsBudget.Performance;
-            if(perfectGhostCount==0)
-            {
-                // Keep the first pose at the contact point even if the next frame has moved on.
-                game.Effects.PerfectDodgeAfterimage(this,perfectGhostPosition-position,0);
-                perfectGhostCount=1;
-            }
-            if(perfectGhostCount>=(limited?3:5))return;
-            float spacing=limited?.82f:.54f;
-            if((position-perfectGhostPosition).sqrMagnitude<spacing*spacing)return;
-            game.Effects.PerfectDodgeAfterimage(this,Vector3.zero,perfectGhostCount);
-            game.Effects.PerfectDodgeWake(perfectGhostPosition,position,perfectGhostCount);
+            float distanceSq=(position-perfectGhostPosition).sqrMagnitude;
+            if(distanceSq>16f){ClearPerfectDodgeTrail();return;}
+            const float spacing=.62f;
+            if(distanceSq<spacing*spacing)return;
+            game.Effects.PerfectDodgeAfterimage(this,Vector3.zero,false);
             perfectGhostPosition=position;
-            perfectGhostCount++;
+            nextPerfectGhostAt=Time.unscaledTime+(Application.isMobilePlatform || TrialGraphicsBudget.Performance?.085f:.055f);
         }
 
-        void ClearPerfectDodgeTrail(){perfectGhostUntil=0;perfectGhostCount=0;}
+        void ClearPerfectDodgeTrail(){perfectGhostUntil=0;}
 
         bool CanLinkDodgeAttack=>Action==FighterAction.Dodge || Action==FighterAction.Free && dodgeLinkRemaining>0 && !Guarding && !weavePending && !airborneCombo;
         int DodgeBranch(bool heavy)
         {
-            float forward=Vector3.Dot(dodgeDirection,transform.forward);
+            var facing=Locked?Vector3.ProjectOnPlane(LockTarget.transform.position-transform.position,Vector3.up).normalized:transform.forward;
+            float forward=Vector3.Dot(dodgeDirection,facing);
             if(forward<-.55f)return heavy?GatheredPierce:RollThrust;
             if(forward>.55f)return heavy?RollFlash:HiltStrike;
             return heavy?FlowingSweep:OrbitCut;
@@ -91,10 +88,7 @@ namespace TomorinTrial
         {
             bufferedDodge=Time.time;
             bufferedDodgeOrder=++combatInputOrder;
-            Vector3 forward=input.NetworkDirected?Quaternion.Euler(0,input.NetworkYaw,0)*Vector3.forward:Vector3.ProjectOnPlane(game.CameraRig.transform.forward,Vector3.up).normalized;
-            var direction=forward*input.Move.y+Vector3.Cross(Vector3.up,forward)*input.Move.x;
-            bufferedDodgeTurns=direction.sqrMagnitude>.000001f;
-            bufferedDodgeDirection=bufferedDodgeTurns?direction.normalized:-forward;
+            bufferedDodgeMove=input.Move;
         }
         void TickDodgeLink(float dt){dodgeLinkRemaining=Mathf.Max(0,dodgeLinkRemaining-dt);}
         void CarryDodgeIntoAttack(Vector3 velocity)

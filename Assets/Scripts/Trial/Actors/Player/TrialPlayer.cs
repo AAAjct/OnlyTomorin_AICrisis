@@ -80,11 +80,99 @@ namespace TomorinTrial
         Vector3 rushVelocity;
         internal float RushLift=>game.Level==TrialLevel.BigFish?Mathf.Clamp01((transform.position.y-game.WaterY-.15f)/1.2f):0;
 
-        internal void LaunchFromRush(Vector3 direction,bool tail=false)
+        internal bool Down {get;private set;}
+        internal const float GetUpTime=.24f;
+        internal float DownAge,GetUp,RollSide,Clash;
+        internal float DeflectRecoil=>game.QuayDuel?.58f:0;
+        bool fallProne,guardTap,heldOnLanding;
+        float guardBuffer;
+
+        bool RecoverOnWater(float dt,TrialInput input)
         {
+            if(!Down)return false;
+            DownAge+=dt;
+            bool moving=input.MovementHeld;
+            if(!moving)heldOnLanding=false;
+            if(GetUp==0 && (DownAge>=2 || DownAge>=.42f && moving))
+            {
+                RollSide=moving && !heldOnLanding?Vector3.Dot(MoveDirection(input),transform.right):0;
+                GetUp=.001f;hurtUntil=Time.time+GetUpTime;
+            }
+            if(GetUp>0)
+            {
+                GetUp+=dt;
+                if(GetUp>=GetUpTime){Down=false;GetUp=0;Begin(FighterAction.Free,0);}
+            }
+            return true;
+        }
+
+        internal Vector3 TailOverlap(Vector3 from,Vector3 to,float radius,out Vector3 opposite)
+        {
+            opposite=Vector3.zero;
+            var feet=transform.position;
+            var axis=to-from;
+            var flat=Vector3.ProjectOnPlane(axis,Vector3.up);
+            float t=flat.sqrMagnitude>.0001f?Mathf.Clamp01(Vector3.Dot(feet-from,flat)/flat.sqrMagnitude):
+                Mathf.InverseLerp(from.y,to.y,feet.y+motor.height*.5f);
+            float y=from.y+axis.y*t;
+            float closest=Mathf.Clamp(y,feet.y+motor.radius,feet.y+motor.height-motor.radius);
+            if(y!=closest && axis.sqrMagnitude>.0001f)
+                t=Mathf.Clamp01(Vector3.Dot(feet+Vector3.up*(closest-feet.y)-from,axis)/axis.sqrMagnitude);
+            var point=from+axis*t;
+            float dy=point.y-Mathf.Clamp(point.y,feet.y+motor.radius,feet.y+motor.height-motor.radius);
+            float gap=radius+motor.radius;
+            var side=Vector3.ProjectOnPlane(feet-point,Vector3.up);
+            if(side.sqrMagnitude+dy*dy>=gap*gap)return Vector3.zero;
+            var normal=side.sqrMagnitude>.0001f?side.normalized:Vector3.Cross(Vector3.up,flat).normalized;
+            if(normal==Vector3.zero)normal=-transform.forward;
+            float clearance=Mathf.Sqrt(gap*gap-dy*dy)+.06f;
+            opposite=-normal*(clearance+side.magnitude);
+            return normal*(clearance-side.magnitude);
+        }
+
+        bool passingFish;
+        float fishBraceUntil;
+        internal void EndFishOverlap(CharacterController fish)
+        {
+            passingFish=false;
+            fishBraceUntil=0;
+            Physics.IgnoreCollision(motor,fish,false);
+        }
+
+        internal void ResolveFishOverlap(CharacterController fish,float lift,float radius,Vector3 push,Vector3 opposite)
+        {
+            if(!Alive || !motor.enabled)return;
+            var feet=transform.position;
+            var body=fish.transform.position;
+            var away=Vector3.ProjectOnPlane(feet-body,Vector3.up);
+            float gap=radius+motor.radius;
+            // The tail and hem can overlap. Resume collision only after clearing both.
+            bool defending=Action==FighterAction.Dodge || RollThrustEvading || Guarding || Time.time<fishBraceUntil;
+            passingFish=defending || passingFish && (push.sqrMagnitude>0 || away.sqrMagnitude<gap*gap);
+            if(fish.enabled && Physics.GetIgnoreCollision(motor,fish)!=passingFish)
+                Physics.IgnoreCollision(motor,fish,passingFish);
+            if(passingFish)return;
+            if(body.y+lift>feet.y-2 && body.y+lift<feet.y+motor.height)
+            {
+                // Don't squeeze the player back and forth between the tail and the hem.
+                if((away+push).sqrMagnitude<gap*gap && (away+opposite).sqrMagnitude>(away+push).sqrMagnitude)
+                    push=opposite;
+                var end=away+push;
+                if(end.sqrMagnitude<gap*gap)
+                    push=(end.sqrMagnitude>.001f?end.normalized:fish.transform.forward)*(gap+.08f)-away;
+            }
+            if(push.sqrMagnitude>0)motor.Move(push);
+        }
+
+        internal void LaunchFromRush(Vector3 direction,bool tail=false,bool slam=false,bool undertow=false)
+        {
+            if(Down)return;
+            fallProne=game.QuayDuel && !tail && !slam;
+            PlanarVelocity=Vector3.zero;LocalMotion=Vector2.zero;MoveBlend=0;Sprinting=false;TurnLean=0;
             combatImpulse=Vector3.zero;airborneCombo=false;
             direction=Vector3.ProjectOnPlane(direction,Vector3.up).normalized;
-            rushVelocity=direction*(tail?5:7)+Vector3.up*(tail?3.8f:8.5f);
+            // The headbutt knocks the player down sooner so a quick rise finishes before the sweep.
+            rushVelocity=direction*(slam?8:tail?5:fallProne?11:7)+Vector3.up*(undertow?2.2f:slam?6.6f:tail?3.8f:fallProne?5.8f:8.5f);
             Begin(FighterAction.Stagger,tail?.36f:.86f);
         }
 
@@ -123,6 +211,13 @@ namespace TomorinTrial
             if((contact&CollisionFlags.Above)!=0)rushVelocity.y=Mathf.Min(0,rushVelocity.y);
             if((contact&CollisionFlags.Below)==0 || rushVelocity.y>0)return;
             rushVelocity=Vector3.zero;verticalSpeed=-2;
+            if(fallProne && Alive)
+            {
+                fallProne=false;Down=true;DownAge=GetUp=0;
+                heldOnLanding=game.Input.MovementHeld;
+                ClearAttackInputs();bufferedDodge=bufferedHeal=bufferedJump=-10;
+                hurtUntil=Time.time+.65f;Begin(FighterAction.Stagger,1);
+            }
             if(game.Effects.OverWater(transform.position) && game.Effects.NearSurface(transform.position,.25f))
                 EmitCombat(TrialCombatCue.RushLanding,transform.position);
         }
@@ -153,9 +248,11 @@ namespace TomorinTrial
         bool perfectDodgeAwarded;
         bool dodgeEnergyAwarded;
         TrialEnemy reversalTarget;
+        internal MeshFilter[] GhostAccessories {get;private set;}
         public SkinnedMeshRenderer[] GhostSkins {get;private set;}
         TrialRig animationRig;
-        bool groundedAfterGravity;
+        internal Vector3 GuardContact(Vector3 start,Vector3 end)=>animationRig.GuardContact(start,end);
+        bool groundedAfterGravity,awaitingWaterLanding;
         internal bool CanAutoSheathe => !airborneCombo && !AirVolleyDescending && !AutoSwordThrowGuard &&
             (!motor.enabled || groundedAfterGravity) && Time.time >= chainUntil && Time.time >= weaveUntil &&
             !weavePending && !AttackQueued(false) && !AttackQueued(true);
@@ -176,6 +273,7 @@ namespace TomorinTrial
             var skins = Visual.GetComponentsInChildren<SkinnedMeshRenderer>();
             TrialAppearance.FitModel(Visual,skins.Length>0?skins:Visual.GetComponentsInChildren<Renderer>());
             TrialAppearance.ApplyAccessories(Visual,outfit);
+            GhostAccessories = Visual.GetComponentsInChildren<MeshFilter>();
             GhostSkins = Visual.GetComponentsInChildren<SkinnedMeshRenderer>();
             renderers = Visual.GetComponentsInChildren<Renderer>();
             var animation = animationRig = gameObject.AddComponent<TrialRig>();
@@ -185,7 +283,12 @@ namespace TomorinTrial
             foreach(var skin in GhostSkins)skin.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.TwoSided;
             animation.SetWeapon(Weapon);
             if (sword == TrialOutfit.BingYan)
-                animation.SetOffhand(Instantiate(Resources.Load<GameObject>("Trial/Models/EmberRelic"),transform,false).transform);
+            {
+                var ember=Instantiate(Resources.Load<GameObject>("Trial/Models/EmberRelic"),transform,false).transform;
+                DisableShadows(Weapon);
+                DisableShadows(ember);
+                animation.SetOffhand(ember);
+            }
             var flask=Instantiate(Resources.Load<GameObject>("Trial/Models/LotusDew"),transform,false).transform;
             var bottle=flask.GetComponentInChildren<MeshRenderer>();
             bottle.sharedMaterials=new[]{owner.World.Water,owner.World.Gold,owner.World.Crimson};
@@ -236,10 +339,18 @@ namespace TomorinTrial
         {
             if (game.FishEntering || !Alive || RecoverFromVoid() || ChoosingBoon) return;
             UpdateLock(input.Lock);
+            if(RecoverOnWater(dt,input))return;
+            TickGesture(input,dt);
+            if(!CombatFrozen)Clash=Mathf.MoveTowards(Clash,0,dt*(Clash<0?8:5));
             TickRoguelike(dt);
             if(TickRunSlamStun(dt))return;
             guardPressedThisTick=input.Guard && !guardWasHeld || TerraceRules && input.GuardPressed;
             guardWasHeld=input.Guard;
+            if(!TrialNetworkManager.SessionActive && !TerraceRules)
+            {
+                if(input.GuardPressed || guardPressedThisTick){guardBuffer=game.QuayDuel?.20f:.08f;guardTap=true;}
+                else if(!CombatFrozen)guardBuffer=Mathf.Max(0,guardBuffer-dt);
+            }
             if(TerraceRules && guardPressedThisTick){terraceGuardTap=.18f;terraceGuardQueued=true;}
             if(input.Attack)commandLightAt=Time.time;
             if(input.Heavy || input.HeavyHeld)commandHeavyAt=Time.time;
@@ -272,33 +383,88 @@ namespace TomorinTrial
             if(CombatFrozen)return;
             if(!guardPressedThisTick)terraceGuardTap=Mathf.Max(0,terraceGuardTap-dt);
             if(terraceGuardTap==0 && !input.Guard)terraceGuardQueued=false;
-            bool guardRequested=input.Guard || TerraceRules && terraceGuardTap>0;
+            bool guardRequested=input.Guard || guardBuffer>0 || TerraceRules && terraceGuardTap>0;
             bool attackGuard=guardBuffered && (Action==FighterAction.Light || Action==FighterAction.Heavy);
             Vector2 guardDirection=attackGuard?guardStick:input.Move;
             guardBuffered=false;
             TickDodgeLink(dt);
+            float previousProgress=Progress;
             TickBase(dt);
             if(RecoverFromVoid())return;
             // The following horizontal Move can clear CharacterController.isGrounded.
             groundedAfterGravity=motor.isGrounded;
-            if(rushVelocity!=Vector3.zero)return;
+            if(airborneCombo && !groundedAfterGravity)awaitingWaterLanding=true;
+            if(awaitingWaterLanding && groundedAfterGravity)
+            {
+                awaitingWaterLanding=false;
+                if(!swordGroundContact && Combo!=FallingDraw && rushVelocity==Vector3.zero &&
+                    game.Effects.OverWater(transform.position) && game.Effects.NearSurface(transform.position,.32f))
+                    EmitSwordCue(TrialCombatCue.SwordLanding,transform.position,transform.forward,transform.position,1);
+            }
+            if(Down || rushVelocity!=Vector3.zero)return;
             if(game.Level==TrialLevel.BigFish && !game.GateOpen && groundedAfterGravity && game.AtFishEntry(transform.position))
             {
                 game.Effects.SkillImpact(transform.position,new Color(.18f,.76f,.88f));
                 game.SealArena();return;
             }
             TickSwordThrowGuard(dt);
-            if(combatImpulse.sqrMagnitude>.01f){if(!Invulnerable)Move(combatImpulse,dt);combatImpulse=Vector3.MoveTowards(combatImpulse,Vector3.zero,dt*38);}
-            // Face the lock before buffered actions can skip the locomotion update.
-            if(Action==FighterAction.Free && Locked)TurnForLocomotion(LockTarget.transform.position-transform.position,960,dt);
+            if(combatImpulse.sqrMagnitude>.01f)
+            {
+                var next=Vector3.MoveTowards(combatImpulse,Vector3.zero,dt*38);
+                if(!Invulnerable)
+                {
+                    if(game.QuayDuel && Clash!=0)
+                        Move((combatImpulse+next)*.5f,Mathf.Min(dt,combatImpulse.magnitude/38));
+                    else Move(combatImpulse,dt);
+                }
+                combatImpulse=next;
+            }
+            bool canTurn=Action==FighterAction.Free && !guardRequested && !AutoSwordThrowGuard &&
+                !Jumping && !Climbing && !AttackQueued(false) && !AttackQueued(true);
+            if(!Locked || !canTurn || quickTurnMove.HasValue && (input.Move-quickTurnMove.Value).sqrMagnitude>.04f)quickTurnMove=null;
+            if(canTurn && input.QuickTurn)
+            {
+                transform.Rotate(0,180,0);
+                if(Locked)quickTurnMove=input.Move;
+                else if(this==game.Player && !input.NetworkDirected)game.CameraRig.QuickTurn();
+            }
+            else if(Action==FighterAction.Free && Locked && !quickTurnMove.HasValue)
+            {
+                bool moving=canTurn && input.Move.sqrMagnitude>.01f && (!game.QuayDuel || input.Move.y<-.1f);
+                var facing=LockTarget.transform.position-transform.position;
+                if(moving)TurnForLocomotion(MoveDirection(input),1980,dt);
+                else TurnForLocomotion(facing,guardRequested?36000:1440,dt);
+            }
+            if(Climbing)return;
             if(Time.time-bufferedJump<InputBuffer && TryJump(input))return;
+            if(Jumping)
+            {
+                if(Combo==AirPierce)attackInputs.Clear();
+                float steerTime=Combo==AirPierce?Mathf.Clamp(ActionTime-ThrustDriveEnd,0,dt):dt;
+                if(steerTime>0)
+                {
+                    var steer=MoveDirection(input);
+                    jumpVelocity=Vector3.MoveTowards(jumpVelocity,steer*((input.Sprint?8:5)*RunMovementScale),
+                        (steer.sqrMagnitude>.01f?18:6)*steerTime);
+                    Move(jumpVelocity,steerTime);
+                    if(!Locked)
+                    {
+                        Turn(steer,540,steerTime);
+                        if(Combo!=AirPierce)swordHeading=transform.forward;
+                    }
+                }
+                if(Combo==AirStep?ActionTime>.055f:Progress>=.55f)
+                {
+                    if(NextAirCut>=0 && AttackQueued(false) && StartAttack(false,NextAirCut))return;
+                }
+            }
             if(Action==FighterAction.Charge)
             {
                 PlanarVelocity=Vector3.MoveTowards(PlanarVelocity,MoveDirection(input)*(2.2f*RunMovementScale),40*dt);Move(PlanarVelocity,dt);
                 Turn(Locked?LockTarget.transform.position-transform.position:MoveDirection(input),540,dt);
                 chargeTime=ActionTime;
                 if(!chargeReady && chargeTime>=.65f){chargeReady=true;EmitCombat(TrialCombatCue.ChargeReady,transform.position+Vector3.up);}
-                if(Time.time-bufferedDodge<InputBuffer && TryDodge()){chargeTime=0;return;}
+                if(Time.time-bufferedDodge<InputBuffer && TryDodge(input)){chargeTime=0;return;}
                 if(guardRequested)
                 {
                     ClearAttackInputs();chargeTime=0;Begin(FighterAction.Free,0);
@@ -317,7 +483,7 @@ namespace TomorinTrial
                 else if(Action!=FighterAction.Light || Progress<=.54f)PlanarVelocity=Vector3.zero;
                 if (Action == FighterAction.Dodge)
                 {
-                    if((perfectDodgeAwarded || ActionTime>=DodgeSafeEnd) && Time.time-bufferedDodge<InputBuffer && TryDodge())return;
+                    if((perfectDodgeAwarded || ActionTime>=DodgeSafeEnd) && Time.time-bufferedDodge<InputBuffer && TryDodge(input))return;
                     float step=Mathf.Min(dt,Mathf.Max(0,ActionDuration-ActionTime+dt));
                     Move(DodgeVelocityAt((ActionTime-dt+step*.5f)/ActionDuration)*PerfectDodgeSpeed,step);
                 }
@@ -325,16 +491,18 @@ namespace TomorinTrial
                 {
                     bool light=Action==FighterAction.Light;
                     bool advancing=light && IsAdvancingCut(Combo);
-                    if(advancing && !attackGuard && !Locked && Progress<.28f)
+                    bool trackingFish=AssistingFish && !Jumping && Progress<.54f;
+                    if(Combo==DoubleFang && Progress<.69f)Turn(swordHeading,1800,dt);
+                    else if(!trackingFish && advancing && !attackGuard && !Locked && Progress<.28f)
                         Turn(MoveDirection(input),900,dt);
-                    else if(!attackGuard && !IsMartialMove(Combo) && !IsLowAirMove(Combo) && !IsExtendedMove(Combo) && Combo!=2 && Combo!=5 && Combo!=6 && Combo!=SakuraFollowup && Combo!=MoonChase && Combo!=ThunderDragon && Combo!=SpiralSword && !IsDive(Combo) && (Combo!=BlinkHorizontalSlash && Combo!=MirrorPrismStrike && Progress<(light?.30f:.28f) || Progress>.54f))
+                    else if(!trackingFish && !attackGuard && !IsMartialMove(Combo) && !IsLowAirMove(Combo) && !IsExtendedMove(Combo) && Combo!=2 && Combo!=5 && Combo!=6 && Combo!=SakuraFollowup && Combo!=MoonChase && Combo!=ThunderDragon && Combo!=SpiralSword && !IsDive(Combo) && (Combo!=BlinkHorizontalSlash && Combo!=MirrorPrismStrike && Progress<(light?.30f:.28f) || Progress>.54f))
                         Turn(Locked?LockTarget.transform.position-transform.position:MoveDirection(input),light?1440:1080,dt);
                     if(light && Progress>(advancing && Combo==DoubleFang?.75f:.54f) && !IsAerialMove(Combo))
                     {
                         PlanarVelocity=Vector3.MoveTowards(PlanarVelocity,MoveDirection(input)*(3.8f*RunMovementScale),52*dt);
                         Move(PlanarVelocity,dt);
                     }
-                    if(Combo!=AirStep)
+                    if(!Jumping)
                     {
                         if(!Locked && chaseTarget && Vector3.Dot(MoveDirection(input),(chaseTarget.transform.position-transform.position).normalized)<-.35f)chaseTarget=null;
                         TrackSwordTarget(dt);
@@ -347,7 +515,7 @@ namespace TomorinTrial
                     if((Combo==9 || Combo==10) && Progress<.6f && Time.unscaledTime>=nextGhostAt){game.Effects.Afterimage(this);nextGhostAt=Time.unscaledTime+(Application.isMobilePlatform?.12f:.045f);}
                     if(Combo==17 && Progress>=.43f && !attackAccent)
                     {attackAccent=true;EmitCombat(TrialCombatCue.HeavyLand,transform.position+transform.forward*.7f);}
-                    if (AttackActive) HitEnemies();
+                    if(AttackActiveSince(previousProgress))HitEnemies(previousProgress);
                     if(Action==FighterAction.Stagger)return;
                     if(CombatFrozen){guardBuffered=attackGuard;return;}
                     // Preserve contact, then accept defensive cancels and buffered branches.
@@ -359,7 +527,7 @@ namespace TomorinTrial
                         {
                             if(StartAttack(false,WallRebound)){bufferedDodge=-10;nextDodgeAt=Time.time+DodgeCooldown;return;}
                         }
-                        else if(!airborneCombo && TryDodge())return;
+                        else if(!airborneCombo && TryDodge(input))return;
                     }
                     if (canCancel && lungeCommitted && ActionTime>.045f && Combo!=SpiralSword && (guardRequested || attackGuard || Combo==RollThrust && dodgeGuardQueued) && !attackGuardLatch && Stamina>1)
                     { BeginWeaveGuard(guardDirection); return; }
@@ -368,8 +536,8 @@ namespace TomorinTrial
                     // the old full-duration recovery and intervening idle frame.
                     if(IsSwordLandingSource(Combo) && swordLanded && AttackQueued(false))
                     {
-                        if(swordLandingAge<.025f)return;
-                        if(StartAttack(false,SakuraFollowup))return;
+                        if(swordLandingAge<(BasicAttacksOnly?.115f:.025f))return;
+                        if(StartAttack(false,BasicAttacksOnly?0:SakuraFollowup))return;
                     }
                     if(!BasicAttacksOnly && attackInputs.Count>0 && RecallFlight!=null && ActionTime>.075f)
                     {
@@ -421,16 +589,16 @@ namespace TomorinTrial
                     game.Effects.Burst(transform.position+Vector3.up,new Color(.35f,1,.74f),30);
                     EmitCombat(TrialCombatCue.Heal,transform.position);
                 }
-                if (!(Action==FighterAction.Heavy && AwaitingDragonLanding) && (!(Action==FighterAction.Light || Action==FighterAction.Heavy) || !IsDive(Combo) || swordLanded) && (ActionTime >= ActionDuration || IsSwordLandingSource(Combo) && swordLanded && swordLandingAge>=.16f || (Action==FighterAction.Light && Combo!=RollThrust && Combo!=AirStep && !IsComboEnd(false,Combo) && !IsAerialMove(Combo) && !AttackQueued(false) && !AttackQueued(true) && Progress>.72f && input.Move.sqrMagnitude>.01f)))
+                if (!Jumping && !(Action==FighterAction.Heavy && AwaitingDragonLanding) && (!(Action==FighterAction.Light || Action==FighterAction.Heavy) || !IsDive(Combo) || swordLanded) && (ActionTime >= ActionDuration || IsSwordLandingSource(Combo) && swordLanded && swordLandingAge>=.16f || (Action==FighterAction.Light && Combo!=RollThrust && Combo!=AirStep && !IsComboEnd(false,Combo) && !IsAerialMove(Combo) && !AttackQueued(false) && !AttackQueued(true) && Progress>.72f && input.Move.sqrMagnitude>.01f)))
                 {
                     if(Action==FighterAction.Light || Action==FighterAction.Heavy)
                     {
                         chainCount=Combo;chainHeavy=Action==FighterAction.Heavy;
-                        chainUntil=Combo==AirStep?0:IsSwordLandingSource(Combo) && swordLanded?Time.time+LandingSakuraGrace:IsComboEnd(chainHeavy,Combo) && !(BasicAttacksOnly && chainHeavy)?0:Time.time+ChainGrace;
+                        chainUntil=Combo is AirStep or AirCross or AirWheel or AirPierce || BasicAttacksOnly && IsDive(Combo)?0:IsSwordLandingSource(Combo) && swordLanded?Time.time+LandingSakuraGrace:IsComboEnd(chainHeavy,Combo) && !(BasicAttacksOnly && (chainHeavy || Combo==TwinFinish))?0:Time.time+ChainGrace;
                         attackInputAge=0;
                     }
                     Begin(FighterAction.Free,0);
-                    if(Locked)TurnForLocomotion(LockTarget.transform.position-transform.position,960,dt);
+                    if(Locked && input.Move.sqrMagnitude<=.01f)TurnForLocomotion(LockTarget.transform.position-transform.position,1440,dt);
                     TickSwordThrowGuard(0);
                     if(TerraceRules)UpdateGuardState(input,0);
                 }
@@ -442,7 +610,7 @@ namespace TomorinTrial
                 return;
             }
             UpdateGuardState(input,dt);
-            if(Time.time-bufferedDodge<InputBuffer && TryDodge()) return;
+            if(Time.time-bufferedDodge<InputBuffer && TryDodge(input)) return;
             if(Guarding && GuardAge<TerraceDeflectWindow && TerraceIncomingBlade)
             {
                 ClearAttackInputs();chainUntil=0;
@@ -471,12 +639,19 @@ namespace TomorinTrial
             TickLocomotion(dt,input,false);
         }
 
+        float quayTapAt=-10,quayWindow=.2f;
+
         void UpdateGuardState(TrialInput input,float dt)
         {
             bool wasGuarding=Guarding;
             bool terrace=TerraceRules;
-            Guarding=(input.Guard || AutoSwordThrowGuard || terrace && terraceGuardTap>0) && Stamina>1;
-            bool freshPress=terrace && terraceGuardQueued;
+            Guarding=(input.Guard || guardBuffer>0 || AutoSwordThrowGuard || terrace && terraceGuardTap>0) && Stamina>1;
+            bool freshPress=terrace && terraceGuardQueued || guardTap && guardBuffer>0;guardTap=false;
+            if(game.QuayDuel && Guarding && freshPress)
+            {
+                quayWindow=Time.time-quayTapAt<.32f?Mathf.Max(.075f,quayWindow-.055f):.2f;
+                quayTapAt=Time.time;
+            }
             GuardAge=AutoSwordThrowGuard?swordThrowGuardAge:Guarding?(wasGuarding && !freshPress?GuardAge+dt:0):100;
             if(Guarding && freshPress)terraceGuardQueued=false;
             var boss=TerraceOpponent;
@@ -497,9 +672,9 @@ namespace TomorinTrial
             bool running=input.Sprint && !Guarding && direction.sqrMagnitude>.05f;
             float speed=Guarding?3.8f:running?8f:5f;
             var desired=direction*(speed*RunMovementScale)*(1+.06f*AffixStacks(TrialAffix.Haste));
-            float acceleration=direction.sqrMagnitude<.01f?58:Vector3.Dot(PlanarVelocity,direction)<0?72:46;
+            float acceleration=direction.sqrMagnitude<.01f?72:Vector3.Dot(PlanarVelocity,direction)<0?132:82;
             PlanarVelocity=Vector3.MoveTowards(PlanarVelocity,desired,acceleration*dt);
-            if(!Locked && !(TerraceRules && Guarding))TurnForLocomotion(direction,Guarding?1800:1260,dt);
+            if(!Locked && !input.QuickTurn && !(TerraceRules && Guarding))TurnForLocomotion(direction,Guarding?1800:1980,dt);
             else if(Locked && drinking)TurnForLocomotion(LockTarget.transform.position-transform.position,960,dt);
             var before=transform.position;
             Move(PlanarVelocity,dt);
@@ -517,22 +692,32 @@ namespace TomorinTrial
             TurnLean=Mathf.Lerp(TurnLean,Mathf.Clamp(Mathf.DeltaAngle(oldYaw,transform.eulerAngles.y)/Mathf.Max(dt,.001f)/360,-1,1),1-Mathf.Exp(-12*dt));
         }
 
-        Vector3 MoveDirection(TrialInput input)
+        Vector3 MoveDirection(TrialInput input)=>MoveDirection(input,input.Move);
+
+        Vector3 MoveDirection(TrialInput input,Vector2 move)
         {
-            var forward=input.NetworkDirected?Quaternion.Euler(0,input.NetworkYaw,0)*Vector3.forward:Vector3.ProjectOnPlane(game.CameraRig.transform.forward,Vector3.up).normalized;
-            return Vector3.ClampMagnitude(forward*input.Move.y+Vector3.Cross(Vector3.up,forward)*input.Move.x,1);
+            var forward=input.NetworkDirected?Quaternion.Euler(0,input.NetworkYaw,0)*Vector3.forward:Vector3.ProjectOnPlane(game.CameraRig.MovementForward,Vector3.up).normalized;
+            return Vector3.ClampMagnitude(forward*move.y+Vector3.Cross(Vector3.up,forward)*move.x,1);
         }
 
+        bool counterLightReady;
         static bool BasicAttacksOnly=>true;
 
         bool StartAttack(bool heavy,int combo)
         {
+            if(heavy && (airborneCombo || !groundedAfterGravity))return false;
             if(BasicAttacksOnly)
             {
-                if(startingGuardCombo || airborneCombo || (heavy?!GroundHeavy(combo):!GroundLight(combo)))return false;
+                bool airCut=!heavy && Jumping && combo>=0 && combo==NextAirCut;
+                if(startingGuardCombo || !airCut && (airborneCombo || (heavy?!GroundHeavy(combo):!GroundLight(combo))))return false;
                 if(Action==FighterAction.Dodge && (heavy || combo!=0 || ActionTime<DodgeLightLinkAge))return false;
             }
             if(!heavy && combo>=0 && mirrorStrikeReady && mirrorCutsRemaining==0)return StartMirrorStrike();
+            if(BasicAttacksOnly && !heavy && GroundLight(combo))
+            {
+                if(counterLightReady)combo=GuardCleave;
+                else if(CanLinkDodgeAttack)combo=DoubleFang;
+            }
             bool landingPursuit=combo==SakuraFollowup && LandingSakuraReady;
             Vector3 landingVelocity=landingPursuit?LandingCarryVelocity:Vector3.zero;
             bool dodgeFollowup=!BasicAttacksOnly && CanLinkDodgeAttack;
@@ -551,7 +736,10 @@ namespace TomorinTrial
             float cost=SwordStaminaCost(heavy,combo);
             WeakHeavy=BasicAttacksOnly && heavy && Stamina<cost;
             if(!WeakHeavy && cost>0 && !Spend(cost))return false;
+            if(combo==GuardCleave)counterLightReady=false;
+            dodgeLinkRemaining=0;
             attackGuardLatch=attackGuardLatch || Guarding;
+            if(game.QuayDuel){guardBuffer=0;guardTap=false;}
             weaveUntil=0;
             if(!quickReturn)
             {
@@ -562,19 +750,23 @@ namespace TomorinTrial
             protectedUntil=0;
             if(!startingGuardCombo && combo!=WallRebound)ConsumeAttackInput();
             bufferedLight=bufferedHeavy=bufferedHeal=-10;PlanarVelocity=Vector3.zero;
-            if(airborneCombo && Combo==AirStep)launchHeight=transform.position.y-launchFloor;
             Combo=combo;
             chainCount=0;chainUntil=0;struck.Clear();attackAccent=attackConnected=false;
-            chaseTarget=Locked?LockTarget:game.NearestOpponent(this,4,5.5f,true);
+            chaseTarget=IsPlunge(Combo) || Combo is AirCross or AirWheel or AirPierce?null:Locked?LockTarget:game.NearestOpponent(this,4,5.5f,true);
             chaseRemaining=Combo==0?(heavy?2.35f:2.05f):Combo==18?1.85f:Combo==19?2.65f:heavy?1.65f:Combo==1?2.1f:1.45f;
             bool rollCancel=Action==FighterAction.Dodge;
             float remainingEvasion=rollCancel?Mathf.Max(0,DodgeSafeEnd-ActionTime):0;
-            if(Combo==RollThrust && chaseTarget)
+            if((Locked || Combo==RollThrust) && chaseTarget)
             {
                 Vector3 aim=chaseTarget.transform.position-transform.position;
-                if(Mathf.Abs(aim.y)<1.2f)Turn(aim,36000,.02f);
+                if(Mathf.Abs(aim.y)<1.2f || Locked && game.QuayDuel)Turn(aim,36000,.02f);
             }
             BeginSwordArt();
+            if(Combo==DoubleFang && chaseTarget)
+            {
+                Vector3 aim=Vector3.ProjectOnPlane(chaseTarget.transform.position-transform.position,Vector3.up);
+                if(aim.sqrMagnitude>.01f)swordHeading=aim.normalized;
+            }
             landingSakuraFlow=landingPursuit;
             if(landingPursuit)CarryDodgeIntoAttack(landingVelocity);
             if(dodgeFollowup)CarryDodgeIntoAttack(incomingDodge);
@@ -588,7 +780,7 @@ namespace TomorinTrial
                 EmitSwordCue(TrialCombatCue.BlinkSlash,transform.position+Vector3.up,swordHeading,transform.position,0);
             }
             Begin(heavy?FighterAction.Heavy:FighterAction.Light,
-                BasicAttacksOnly?GroundDuration(heavy,Combo):
+                BasicAttacksOnly?Combo switch {AirCross=>.39f,AirWheel=>.415f,AirPierce=>.52f,20 or FrostDive or EmberDive or TwinDive=>.60f,_=>GroundDuration(heavy,Combo)}:
                 !heavy && animationRig.HasDualBlades && Combo is 0 or CrossDraw or LowReap?
                     (Combo==0?.50f:Combo==CrossDraw?.54f:.58f):
                 Combo==EmberReturn?.62f:IsMartialMove(Combo)?MartialDuration(Combo):Combo==AerialCascade?.94f:Combo==StormWheel?.84f:Combo==GuardBloom?.72f:Combo==GatheredPierce?.62f:Combo==GuardNeedle?.48f:IsLowAirMove(Combo)?Combo==AirStep?.56f:Combo==AirFan?.92f:Combo==WallRebound?.64f:.72f:IsExtendedMove(Combo)?Combo==DoubleFang?.85f:Combo==WheelFinish?.78f:Combo==RollThrust?.46f:Combo==RollFlash?.54f:Combo==CrossDraw?.43f:Combo==LowReap?.49f:.54f:Combo==FlowingSweep?.54f:Combo==RisingBridge?.62f:Combo==MoonChase?.60f:Combo==DodgeDragon?1.25f:Combo==ParryTriple?.78f:Combo==ThunderDragon?1.05f:Combo==SpiralSword?.85f:Combo==BehindThrust?.52f:IsAirBlade(Combo)?.56f:Combo==AirSandDive?.78f:Combo==SakuraFollowup?.64f:Combo==6?1.02f:Combo==3?.82f:Combo==20?.92f:Combo==21?.78f:Combo==22?.44f:Combo==23?.52f:Combo==24?.86f:Combo==25?.68f:Combo==19?.89f:Combo==18?.64f:Combo==17?1.0f:Combo==15?.66f:Combo==16?.46f:Combo==14?1.12f:Combo==13?.90f:Combo==12?(heavy?.68f:.48f):Combo==11?.58f:Combo==BlinkHorizontalSlash?.49f:heavy?(Combo>=4?.76f:.74f):combo==2?.46f:combo==1?.34f:combo==8?.36f:.41f);
@@ -601,16 +793,18 @@ namespace TomorinTrial
             }
             if(Combo==14 && executionTarget && this==game.Player)
                 game.CameraRig.CombatFrame(executionTarget,.8f,1,executionTarget.Champion.TerraceDuel);
-            if(heavy?Combo!=0 && Combo!=18 && Combo!=19:!IsAdvancingCut(Combo))game.Effects.MoveSound(Combo,heavy,transform.position);
+            if(heavy?!GroundHeavy(Combo):!IsAdvancingCut(Combo))game.Effects.MoveSound(Combo,heavy,transform.position);
             return true;
         }
 
-        bool TryDodge()
+        bool TryDodge(TrialInput input)
         {
             if(Time.time<nextDodgeAt) return false;
             if(!Spend(TerraceRules?MaxStamina*.16f:DodgeCost)) return false;
-            dodgeDirection=bufferedDodgeDirection;
-            if(bufferedDodgeTurns && !Locked && Vector3.Dot(transform.forward,dodgeDirection)>.55f)Turn(dodgeDirection,36000,.02f);
+            // Resolve buffered input against the camera at launch, then commit to that world direction.
+            bool moving=bufferedDodgeMove.sqrMagnitude>.000001f;
+            dodgeDirection=MoveDirection(input,moving?bufferedDodgeMove:Vector2.down).normalized;
+            if(moving || !Locked)Turn(moving?dodgeDirection:-dodgeDirection,36000,.02f);
             weaveUntil=0;
             bool enhanced=ParryEmpowered;
             if(enhanced){parryReadyUntil=0;parryDodgeUntil=Time.time+1.35f;blinkReadyUntil=0;}
@@ -619,10 +813,10 @@ namespace TomorinTrial
             // a fresh opener, never stale light presses from an existing chain.
             bool lightChord=!BasicAttacksOnly && Action==FighterAction.Light && Combo==0 && ActionTime<=DodgeLightChordWindow
                 && Time.time-commandLightAt<=DodgeLightChordWindow;
-            chainCount=0;chainUntil=0;struck.Clear();Combo=enhanced?ParryDodge:derivative?7:0;
+            chainCount=0;chainUntil=0;struck.Clear();Combo=enhanced?ParryDodge:derivative?7:animationRig.SwordInHand?SwordStep:0;
             perfectDodgeAwarded=dodgeEnergyAwarded=false;ClearPerfectDodgeTrail();nextGhostAt=0;
-            PreserveDodgeFollowupInputs(lightChord);bufferedDodge=bufferedHeal=-10;PlanarVelocity=Vector3.zero;Begin(FighterAction.Dodge,Combo==7?DodgeSafeEnd:RollDuration);
-            ClearDodgeLink();if(!BasicAttacksOnly)dodgeLinkRemaining=Mathf.Max(.44f,ActionDuration)+DodgeFollowupGrace;
+            PreserveDodgeFollowupInputs(lightChord);bufferedDodge=bufferedHeal=-10;PlanarVelocity=Vector3.zero;Begin(FighterAction.Dodge,Combo==7?DodgeSafeEnd:StepDuration);
+            ClearDodgeLink();dodgeLinkRemaining=Mathf.Max(.44f,ActionDuration)+DodgeFollowupGrace;
             dodgeGuardQueued=guardPressedThisTick;
             RunDodge();
             EmitCombat(TrialCombatCue.Dodge,transform.position);
@@ -630,47 +824,54 @@ namespace TomorinTrial
             return true;
         }
 
-        // Test the opponent's footprint against the front rectangle, including rounded corners.
-        internal static bool InCutBox(float forward,float lateral,float radius,float reach)
-        {
-            if(forward<=0)return false;
-            float dz=forward-Mathf.Clamp(forward,.22f,reach);
-            float dx=Mathf.Max(0,Mathf.Abs(lateral)-.62f);
-            return dx*dx+dz*dz<=radius*radius;
-        }
+        internal float ReachScale=>1+Mathf.Min(.4f,.08f*AffixStacks(TrialAffix.Reach));
 
-        void HitEnemies()
+        void HitEnemies(float from=0)
         {
             if(IsMartialMove(Combo) || !HasSwordContact(Combo))return;
-            float reach=Combo==StormWheel || Combo==GuardBloom?4.1f:Combo==GatheredPierce || Combo==GuardNeedle || Combo==AirPierce?4.3f:Combo==RollThrust || Combo==ThreadPierce?3.9f:Combo==RollFlash || Combo==WheelFinish?3.7f:Combo==LowReap?3.1f:Combo==MoonChase?4.2f:Combo==FlowingSweep?3.5f:Combo==RisingBridge?3.4f:Combo==BehindThrust?4.4f:Combo==SakuraFollowup?3.9f:Combo==4?4.0f:Combo==25?4.1f:Combo==24?3.6f:Combo==22?2.4f:Combo==11?3.9f:Combo==12?3.6f:Combo==2 || Combo==5?3.7f:Action==FighterAction.Heavy?3.2f:2.75f;
-            if(game.Level==TrialLevel.BigFish && Action==FighterAction.Heavy)
+            float reach=Combo==StormWheel || Combo==GuardBloom?4.1f:Combo==AirPierce?3.05f:Combo==GatheredPierce || Combo==GuardNeedle?4.3f:Combo==RollThrust || Combo==ThreadPierce?3.9f:Combo==RollFlash || Combo==WheelFinish?3.7f:Combo==LowReap?3.1f:Combo==MoonChase?4.2f:Combo==FlowingSweep?3.5f:Combo==RisingBridge?3.4f:Combo==BehindThrust?4.4f:Combo==SakuraFollowup?3.9f:Combo==4?4.0f:Combo==25?4.1f:Combo==24?3.6f:Combo==22?2.4f:Combo==11?3.9f:Combo==12?3.6f:Combo==2 || Combo==5?3.7f:Action==FighterAction.Heavy?3.2f:2.75f;
+            if(game.Level==TrialLevel.BigFish && Action==FighterAction.Heavy && !GroundHeavy(Combo) && !game.Enemies[0].HumanPhase)
             {
                 reach=TideCounter?6.5f:Mathf.Max(reach,4.35f);
-                if(game.Enemies.Count>0)game.Enemies[0].Boss.CutFoam(transform.position,transform.forward,reach);
             }
-            bool frontCut=Action==FighterAction.Light && IsAdvancingCut(Combo);
+            bool frontCut=Action==FighterAction.Light && IsAdvancingCut(Combo) && Combo!=TwinFinish;
             if(frontCut)reach=1.68f;
+            if(Combo==TwinFinish)reach=2.22f;
             bool ground=Action==FighterAction.Heavy?GroundHeavy(Combo):Action==FighterAction.Light && GroundLight(Combo);
             bool wasHeavy=Action==FighterAction.Heavy;
             var hit=GroundHit(wasHeavy);
-            reach*=1+Mathf.Min(.4f,.08f*AffixStacks(TrialAffix.Reach));
-            for(int i=0;i<game.Enemies.Count;i++)if(game.Enemies[i].Champion)game.Enemies[i].Champion.CutHazards(transform.position,transform.forward,reach,Action==FighterAction.Heavy);
+            reach*=ReachScale;
+            float arc=(Combo==StormWheel || Combo==GuardBloom || Combo==WheelFinish || Combo==FlowingSweep?180:Combo==RollFlash || Combo==LowReap || Combo==7 || Combo==24 || Combo==FlowingSweep?150:Combo==RollThrust || Combo==ThreadPierce || Combo==2 || Combo==5 || Combo==25 || Combo==MoonChase?36:85);
+            if(Combo is AirWheel or TwinFinish)arc=180;
+            if(Combo==AirPierce)arc=32;
+            var strike=game.Strike(this);
+            if(ground && wasHeavy)animationRig.SweepHeavy(strike,from);
+            else if(frontCut)strike.Box(transform.position+transform.forward*((reach+.22f)*.5f)+Vector3.up*.55f,
+                new Vector3(1.24f,GroundMeleeHeight,reach-.22f),transform.rotation);
+            else strike.Arc(transform.position-Vector3.up*(Jumping?.65f:0),transform.forward,reach,arc,0,
+                ground?GroundMeleeHeight:Jumping?2.9f:2.25f,Jumping);
+            if(game.Level==TrialLevel.BigFish && wasHeavy && game.Enemies.Count>0)game.Enemies[0].Boss.CutFoam(strike);
+            foreach(var foe in game.Enemies)if(foe.Champion)foe.Champion.CutHazards(strike,wasHeavy);
+            // A fast air thrust can pass a close target before the first contact frame.
+            bool sweepThrust=IsSakuraThrust && !frontCut || Combo==AirPierce && Progress<=.40f;
+            var thrust=sweepThrust?game.Strike(this).Segment(swordStart+Vector3.up*.55f,transform.position+Vector3.up*.55f,.65f):null;
             foreach(var enemy in game.Opponents(this))
             {
                 if(!enemy.Alive || struck.Contains(enemy)) continue;
-                var delta=enemy.transform.position-transform.position;
-                if(enemy is TrialEnemy airborne && airborne.Champion && Mathf.Abs(delta.y)>2.25f)continue;
-                if((ground || frontCut) && Mathf.Abs(delta.y)>GroundMeleeHeight)continue;
-                delta.y=0;
-                float radius=enemy is TrialEnemy foe?foe.BodyRadius:.28f;
-                bool passed=IsSakuraThrust && SakuraCrossed(enemy.transform.position,radius);
-                if(frontCut)
+                if(ground && enemy is TrialEnemy {HumanPhase:true} rival)
                 {
-                    if(!InCutBox(Vector3.Dot(delta,transform.forward),Vector3.Dot(delta,transform.right),radius,reach))continue;
+                    var edge=strike;
+                    if(!wasHeavy){edge=game.Strike(this);animationRig.SweepLight(edge,from);}
+                    if(rival.CrossWeapons(this,edge)){struck.Add(enemy);return;}
                 }
-                else if(!passed && (delta.magnitude>reach+radius || Vector3.Angle(transform.forward,delta)>(Combo==StormWheel || Combo==GuardBloom || Combo==WheelFinish || Combo==FlowingSweep?180:Combo==RollFlash || Combo==LowReap || Combo==7 || Combo==24 || Combo==FlowingSweep?150:Combo==RollThrust || Combo==ThreadPierce || Combo==2 || Combo==5 || Combo==25 || Combo==MoonChase?36:85)))continue;
+                bool passed=thrust!=null && thrust.Hits(enemy);
+                if(!passed && !strike.Hits(enemy) &&
+                    !(ground && game.QuayDuel && game.CameraRig.WaterBoss.enabled && enemy.transform==game.CameraRig.WaterBoss.transform && game.CameraRig.WaterBoss.HitsHem(strike,transform.position)))continue;
                 Vector3 contactOrigin=passed?swordStart:transform.position;
-                if(Physics.Linecast(contactOrigin+Vector3.up,enemy.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore)) continue;
+                var contact=enemy.transform.position+Vector3.up*(frontCut?1.06f:1);
+                if(game.QuayDuel && enemy is TrialEnemy fish && fish.IsBoss && !fish.HumanPhase)
+                    contact=(passed?thrust:strike).TailContact(enemy,contactOrigin+Vector3.up,contact);
+                if(Physics.Linecast(contactOrigin+Vector3.up,contact,1,QueryTriggerInteraction.Ignore)) continue;
                 struck.Add(enemy);
                 float multiplier=Combo==StormWheel?2.4f:Combo==GuardBloom?1.7f:Combo==GatheredPierce || Combo==GuardNeedle || Combo==AirPierce?1.6f:Combo==WheelFinish?2.1f:Combo==RollFlash?1.9f:Combo==RollThrust || Combo==ThreadPierce?1.35f:Combo==LowReap?1.1f:Combo==AirCross || Combo==AirWheel?1.2f:Combo==MoonChase?1.85f:Combo==FlowingSweep?1.7f:Combo==RisingBridge?1.8f:Combo==BehindThrust?1.9f:Combo==20?3.1f:Combo==21?2.5f:Combo==22?1.35f:Combo==23?1.5f:Combo==24?2.6f:Combo==25?2.4f:Combo==19?2.8f:Combo==18?2.3f:Combo==17?3.25f:Combo==15?2.0f:Combo==16?1.65f:Combo==14 && enemy is TrialEnemy broken && broken.Vulnerable?5.5f:Combo==13?2.65f:Combo==12?1.8f:Combo==11?1.4f:Combo==9?1.5f:Combo==10?2.1f:Action==FighterAction.Heavy?(Combo>=4?2.25f:1.9f):Combo==7?1.15f:Combo==3?1.65f:Combo==2?1.3f:1;
                 if(ground)multiplier=hit.damage;
@@ -692,15 +893,21 @@ namespace TomorinTrial
                     // Carry the contact duration in the hit cue so clients use the same beat as the attacker.
                     bool bossHit=enemy is TrialEnemy target && target.IsBoss;
                     float stop=!enemy.Alive || finish?(bossHit?.072f:.052f):blinkHit?TrialCombatEvent.BlinkSlashHitStop:
-                        bossHit?(heavy?.048f:.031f):
+                        bossHit?(heavy?.056f:.024f):
                         heavy?.032f:Combo==LowReap?.018f:.012f;
+                    if(!TrialNetworkManager.SessionActive)
+                        stop=bossHit && enemy.Alive && !blinkHit
+                            ?finish?.095f:heavy?.067f:.036f
+                            :finish || !enemy.Alive?.13f:heavy?.104f:bossHit?.072f:.048f;
+                    if(Combo==FrostfireFinish && enemy.Alive)stop=Mathf.Min(stop,FlameStrike?.085f:.045f);
                     if(!contactOnly)HoldCombat(stop);
-                    if(!(enemy is TrialEnemy boss && (boss.ResolveActive || boss.MaintainsInitiativeAgainst(this))))enemy.HoldCombat(!enemy.Alive || finish?.085f:heavy?.06f:.038f);
-                    EmitCombat(!enemy.Alive?TrialCombatCue.Kill:finish?TrialCombatCue.FinisherHit:heavy?TrialCombatCue.HeavyHit:TrialCombatCue.Hit,enemy.transform.position+Vector3.up*(frontCut?1.06f:1),contactOnly,stop);
+                    if(!(enemy is TrialEnemy boss && (boss.ResolveActive || boss.MaintainsInitiativeAgainst(this))))enemy.HoldCombat(!TrialNetworkManager.SessionActive && !contactOnly?stop:!enemy.Alive || finish?.085f:heavy?.06f:.038f);
+                    EmitCombat(!enemy.Alive?TrialCombatCue.Kill:finish?TrialCombatCue.FinisherHit:heavy?TrialCombatCue.HeavyHit:TrialCombatCue.Hit,contact,contactOnly,stop);
                 }
             }
         }
 
+        Vector2? quickTurnMove;
         const float BossLockRange=32f,BossLockReleaseRange=40f;
 
         internal void UpdateLock(bool toggle)
@@ -710,7 +917,7 @@ namespace TomorinTrial
             float releaseRange=boss?BossLockReleaseRange:21f;
             if(!target || !target.Alive || !target.isActiveAndEnabled ||
                 (boss && !game.GateOpen) ||
-                (target.transform.position-transform.position).sqrMagnitude>releaseRange*releaseRange)
+                !(boss && game.QuayDuel) && (target.transform.position-transform.position).sqrMagnitude>releaseRange*releaseRange)
             {
                 Target=null;
                 DuelTarget=null;
@@ -721,9 +928,10 @@ namespace TomorinTrial
 
         public void ToggleLock()
         {
-            var target=Locked?null:game.NearestOpponent(this,18,BossLockRange);
+            var target=Locked?null:game.NearestOpponent(this,18,game.QuayDuel?float.PositiveInfinity:BossLockRange);
             Target=target as TrialEnemy;
             DuelTarget=target as TrialPlayer;
+            quickTurnMove=null;
             if(target && (Action==FighterAction.Free || Action==FighterAction.Heal || Action==FighterAction.Charge))
                 Turn(target.transform.position-transform.position,360,1);
         }
@@ -744,7 +952,7 @@ namespace TomorinTrial
                 float dodgeAge=RollThrustEvading?DodgeSafeEnd-rollThrustEvasionTime+ActionTime:ActionTime;
                 if((Action==FighterAction.Dodge || RollThrustEvading) && !perfectDodgeAwarded && dodgeAge<=.24f)
                 {
-                    perfectDodgeAwarded=true;perfectDodgeActionTime=ActionTime;
+                    counterLightReady=perfectDodgeAwarded=true;perfectDodgeActionTime=ActionTime;
                     nextDodgeAt=Time.time;
                     RestoreCombatStamina(PerfectDodgeStamina);if(!BasicAttacksOnly)blinkReadyUntil=Time.time+1.1f;
                     EmitCombat(TrialCombatCue.PerfectDodge,transform.position+Vector3.up);
@@ -773,7 +981,7 @@ namespace TomorinTrial
             {
                 if(!unblockable && GuardAge<TerraceDeflectWindow)
                 {
-                    SuccessfulParries++;AwardSpellEnergy(ParryEnergy);RunParry();
+                    counterLightReady=true;SuccessfulParries++;AwardSpellEnergy(ParryEnergy);RunParry();
                     GuardAge=TerraceDeflectWindow;
                     terraceGuardTap=0;
                     terraceGuardQueued=false;
@@ -783,7 +991,7 @@ namespace TomorinTrial
                         parryReadyUntil=parryDodgeUntil=blinkReadyUntil=0;
                     else
                         EmpowerParry(game.Level!=TrialLevel.Anon);
-                    float stop=broken?.085f:.045f;
+                    float stop=broken?TrialEffects.ParryStop:TrialEffects.ClashStop;
                     HoldCombat(stop);attacker.HoldCombat(stop);
                     EmitCombat(TrialCombatCue.TerraceParry,transform.position+Vector3.up+planarSource.normalized*.64f,cueAmount:broken?3:terrace.TerraceClashCount);
                     return false;
@@ -791,7 +999,7 @@ namespace TomorinTrial
                 if(!unblockable && Spend(MaxStamina*terrace.TerraceGuardCost))
                 {
                     terrace.TerraceBlock(this,false);
-                    ApplyCombatImpulse(-planarSource.normalized*4.5f);
+                    RecoilFromBlock(planarSource);
                     HoldCombat(.015f);attacker.HoldCombat(.015f);
                     EmitCombat(TrialCombatCue.TerraceBlock,transform.position+Vector3.up+planarSource.normalized*.64f);
                     return false;
@@ -805,17 +1013,21 @@ namespace TomorinTrial
             }
             if(canGuard)
             {
-                bool perfectGuard=GuardAge<.20f;
+                bool perfectGuard=GuardAge<(game.QuayDuel?quayWindow:.20f);
                 bool heavyGuard=unblockable && attacker is TrialEnemy heavySource && heavySource.IsBoss;
                 float perilCost=MaxStamina*(perfectGuard?.50f:.65f);
                 bool canBracePeril=heavyGuard && Stamina>=perilCost;
                 if(canBracePeril)
                 {
+                    // A rush contacts the guard just before the body arrives, even if it spends all stamina.
+                    if(game.QuayDuel)fishBraceUntil=Time.time+.22f;
                     Spend(perfectGuard?perilCost:Stamina);
                     if(Stamina<=1)Guarding=false;
                     if(!perfectGuard || !deflectable)
                     {
-                        HoldCombat(.03f);
+                        if(perfectGuard)counterLightReady=true;
+                        if(!perfectGuard || game.QuayDuel)RecoilFromBlock(planarSource,perfectGuard?5.3f:6.4f);
+                        HoldCombat(perfectGuard?TrialEffects.ParryStop:.03f);
                         CombatFeedback(perfectGuard?TrialCombatCue.PerfectBlock:TrialCombatCue.Block,sourceDirection);
                         if(!Guarding)CombatFeedback(TrialCombatCue.GuardBreak);
                         return false;
@@ -823,12 +1035,28 @@ namespace TomorinTrial
                 }
                 if(perfectGuard && (canBracePeril || !heavyGuard && Spend(8)))
                 {
-                    SuccessfulParries++;AwardSpellEnergy(ParryEnergy);RunParry();
+                    if(game.QuayDuel)
+                    {
+                        fishBraceUntil=Time.time+.22f;quayTapAt=-10;GuardAge=.21f;
+                        RecoilFromBlock(planarSource,heavyGuard?5.3f:receivingHazard?2.8f:Mathf.Lerp(3.5f,4.8f,Mathf.InverseLerp(12,40,damage)));
+                    }
+                    counterLightReady=true;SuccessfulParries++;AwardSpellEnergy(ParryEnergy);RunParry();
                     if(!heavyGuard)RestoreCombatStamina(ParryStamina);
                     if(attacker is TrialEnemy enemy)enemy.Parried(this,receivingHazard);
                     else if(attacker is TrialPlayer rival)rival.ReceiveParry();
                     if(!BasicAttacksOnly && TrySwordGuardReturn())return false;
-                    EmpowerParry();HoldCombat(.115f);attacker?.HoldCombat(.14f);CombatFeedback(TrialCombatCue.Parry);
+                    EmpowerParry();
+                    if(!TrialNetworkManager.SessionActive){attackGuardLatch=false;guardBuffer=0;}
+                    if(attacker is TrialEnemy {HumanPhase:true} rivalBoss && !receivingHazard)
+                    {
+                        if(rivalBoss.Vulnerable)HoldCombat(TrialEffects.ParryStop);
+                        EmitCombat(TrialCombatCue.TerraceParry,rivalBoss.BladeContact(this),cueAmount:rivalBoss.Vulnerable?2:rivalBoss.ReturningBlade?.5f:1);
+                    }
+                    else
+                    {
+                        HoldCombat(TrialEffects.ParryStop);attacker?.HoldCombat(TrialEffects.ParryStop);
+                        CombatFeedback(TrialCombatCue.Parry,sourceDirection);
+                    }
                     if(attacker is TrialEnemy cameraTarget && cameraTarget.Champion && this==game.Player)game.CameraRig.CombatFrame(cameraTarget,.28f,.45f);
                     // The player chooses the empowered follow-up after the deflect.
                     return false;
@@ -836,10 +1064,16 @@ namespace TomorinTrial
                 float guardCost=MaxStamina*.06f+Mathf.Clamp(damage*.42f,10,24);
                 if(!heavyGuard && Stamina>=guardCost)
                 {
+                    if(game.QuayDuel)fishBraceUntil=Time.time+.22f;
                     Spend(guardCost);
                     float chipRate=attacker is TrialEnemy mob && !mob.IsBoss?.40f:.15f;
                     Health-=Mathf.Min(damage*chipRate,Mathf.Max(0,Health-1));
-                    HoldCombat(.03f);CombatFeedback(TrialCombatCue.Block,sourceDirection);return false;
+                    RecoilFromBlock(planarSource);
+                    HoldCombat(.03f);
+                    if(attacker is TrialEnemy {HumanPhase:true} guardBoss && !receivingHazard)
+                        EmitCombat(TrialCombatCue.TerraceBlock,guardBoss.BladeContact(this));
+                    else CombatFeedback(TrialCombatCue.Block,sourceDirection);
+                    return false;
                 }
             }
             if(canGuard){Stamina=0;CombatFeedback(TrialCombatCue.GuardBreak);}
@@ -851,7 +1085,7 @@ namespace TomorinTrial
                 {damage=Health-1;lastStandSpent=true;hurtUntil=Time.time+.65f;}
             }
             damage=RunDefense(damage);
-            ClearDodgeLink();Impact(attacker,damage);RunRetaliate(attacker);
+            EndGesture();ClearDodgeLink();Impact(attacker,damage);RunRetaliate(attacker);
             if(Mirror.NetworkServer.active)TrialNetworkManager.Current.BroadcastCombat(this,TrialCombatCue.Hurt,null,sourceDirection.normalized);
             else game.Effects.PlayCombat(new TrialCombatEvent{cue=TrialCombatCue.Hurt,position=transform.position,forward=sourceDirection.normalized},this==game.Player);
             float stagger=terrace?(terraceGuardBroken?.45f:terrace.TerraceHurtTime):.32f;
@@ -883,13 +1117,13 @@ namespace TomorinTrial
             recoveryDelay=0;
         }
 
-        internal void TerraceBladeBounced(Vector3 direction)
+        internal void TerraceBladeBounced(Vector3 direction,float duration=.24f)
         {
             ClearAttackInputs();
             chainUntil=weaveUntil=0;
             PlanarVelocity=Vector3.zero;
-            ApplyCombatImpulse(direction*5.2f);
-            Begin(FighterAction.Stagger,.24f);
+            ApplyCombatImpulse(direction*(duration<.2f?2:5.2f));
+            Begin(FighterAction.Stagger,duration);
         }
 
         void ReceiveParry(){ClearAttackInputs();chainUntil=0;Begin(FighterAction.Stagger,.8f);PlanarVelocity=Vector3.zero;recoveryDelay=1;}
@@ -905,6 +1139,12 @@ namespace TomorinTrial
                 :cue==TrialCombatCue.HeavyHit && Combo==BlinkHorizontalSlash?TrialCombatEvent.BlinkSlashImpact:cueAmount;
             if(Mirror.NetworkServer.active)TrialNetworkManager.Current.BroadcastSwordCombat(this,cue,point,transform.forward,Vector3.zero,amount);
             else game.Effects.PlayCombat(new TrialCombatEvent{cue=cue,position=point,forward=transform.forward,player=0,amount=amount},this==game.Player);
+        }
+
+        void RecoilFromBlock(Vector3 source,float speed=5.2f)
+        {
+            PlanarVelocity=Vector3.zero;
+            ApplyCombatImpulse(-source.normalized*speed);
         }
 
         void CombatFeedback(TrialCombatCue cue,Vector3? direction=null)
@@ -923,7 +1163,8 @@ namespace TomorinTrial
             Vector3 spawn=slot>=0?game.CoopSpawn(slot):game.World.ArenaEntrance.activeSelf?game.ArenaSpawn(0):game.Checkpoint;
             ResetSpells(false);
             InterruptForSpell();
-            ClearCombatHold();ResetSwordArts();ResetParryArts();
+            PinHealth=PinEnergy=Down=fallProne=guardTap=false;guardBuffer=GetUp=Clash=0;EndGesture();
+            ClearCombatHold();ResetSwordArts();ResetParryArts();counterLightReady=false;
             Target=null;DuelTarget=null;chaseTarget=null;chaseRemaining=0;groundedAfterGravity=false;rushVelocity=Vector3.zero;
             Begin(FighterAction.Free,0);
             Teleport(spawn);
@@ -951,6 +1192,7 @@ namespace TomorinTrial
 
         public void Restore(Vector3 checkpoint)
         {
+            passingFish=false;fishBraceUntil=0;quayTapAt=-10;quayWindow=.2f;
             runFrostRemaining=0;runSlamStunned=false;
             ResetSpells(!Alive);
             ClearDodgeLink();
@@ -961,7 +1203,8 @@ namespace TomorinTrial
             terraceGuardQueued=false;
             ClearAttackInputs();weaveUntil=0;attackGuardLatch=false;
             commandLightAt=commandHeavyAt=commandDodgeAt=commandHealAt=-10;
-            ClearCombatHold();ResetSwordArts();ResetParryArts();
+            PinHealth=PinEnergy=Down=fallProne=guardTap=false;guardBuffer=GetUp=Clash=0;EndGesture();
+            ClearCombatHold();ResetSwordArts();ResetParryArts();counterLightReady=false;
             motor.enabled=true;Teleport(checkpoint);Health=MaxHealth;Stamina=MaxStamina;Flasks=3;
             hitFlash=0;foreach(var r in renderers)if(r)r.SetPropertyBlock(null);
             Posture=0;Target=null;DuelTarget=null;protectedUntil=0;chainCount=0;chainUntil=0;bufferedLight=bufferedDodge=bufferedHeavy=bufferedHeal=bufferedJump=-10;GuardAge=100;

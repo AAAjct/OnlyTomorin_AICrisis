@@ -58,8 +58,9 @@ namespace TomorinTrial
             }
             else if(shape==ChampionShape.Vacuum && WindingUp)
             {
-                foreach(var target in Targets)if(target && target.Alive)
-                {Vector3 delta=Planar(transform.position-target.transform.position);if(delta.sqrMagnitude<(Move.range+4)*(Move.range+4))target.ApplyCombatImpulse(delta.normalized*1.7f);}
+                var pull=game.Strike(fighter).Arc(transform.position,Vector3.forward,Move.range+4,180);
+                foreach(var target in Targets)if(target && target.Alive && pull.Hits(target))
+                    target.ApplyCombatImpulse(Planar(transform.position-target.transform.position).normalized*1.7f);
             }
         }
         bool ContactSpecial()
@@ -128,8 +129,12 @@ namespace TomorinTrial
             if(TickSignatureHazard(h,dt))return;
             if(h.kind==ChampionHazardKind.Mine)
             {
-                if(h.age>.7f && h.aux==0)foreach(var target in Targets)
-                    if(target && target.Alive && target.OverlapsAttackHeight(h.position.y-.1f,h.position.y+.3f) && Planar(target.transform.position-h.position).sqrMagnitude<(h.radius+.4f)*(h.radius+.4f)){h.aux=h.age+.65f;game.Effects.Sound("warning",h.position,1.4f);break;}
+                if(h.age>.7f && h.aux==0)
+                {
+                    var trigger=game.Strike(fighter).Ring(h.position,h.radius+.4f);
+                    foreach(var target in Targets)
+                        if(target && target.Alive && trigger.Hits(target)){h.aux=h.age+.65f;game.Effects.Sound("warning",h.position,1.4f);break;}
+                }
                 if(h.aux>0 && h.age>=h.aux){Explode(h,h.radius);return;}
             }
             else if(h.kind==ChampionHazardKind.Turret)
@@ -145,12 +150,16 @@ namespace TomorinTrial
             else if(h.kind==ChampionHazardKind.Silk || h.kind==ChampionHazardKind.Pillar)
             {
                 float delay=h.kind==ChampionHazardKind.Silk?.55f:h.aux<0?0:.65f;
-                if(h.age>delay)foreach(var target in Targets)
+                if(h.age>delay)
                 {
-                    if(!target || !target.Alive || h.hit.Contains(target))continue;
-                    if(!target.OverlapsAttackHeight(h.position.y-.1f,h.position.y+(h.kind==ChampionHazardKind.Silk?.3f:h.aux<0?.3f:1.5f)))continue;
-                    bool contact=h.kind==ChampionHazardKind.Silk?SegmentDistance(Planar(target.transform.position)+Vector3.up*.045f,h.position,h.endpoint)<.30f:Planar(target.transform.position-h.position).sqrMagnitude<Mathf.Max(.1f,h.radius-.14f)*Mathf.Max(.1f,h.radius-.14f);
-                    if(contact){h.hit.Add(target);target.ReceiveHazardHit(fighter,h.damage,35,h.unblockable,h.position-target.transform.position);}
+                    var strike=game.Strike(fighter);
+                    if(h.kind==ChampionHazardKind.Silk)strike.Segment(h.position,h.endpoint,.30f);
+                    else strike.Ring(h.position,Mathf.Max(.1f,h.radius-.14f),0,h.aux<0?.4f:1.6f);
+                    foreach(var target in Targets)
+                    {
+                        if(!target || !target.Alive || h.hit.Contains(target) || !strike.Hits(target))continue;
+                        h.hit.Add(target);target.ReceiveHazardHit(fighter,h.damage,35,h.unblockable,h.position-target.transform.position);
+                    }
                 }
             }
             else if(h.kind==ChampionHazardKind.Ray || h.kind==ChampionHazardKind.WhipOrbit)
@@ -160,17 +169,26 @@ namespace TomorinTrial
                 Vector3 start=h.position+dir*h.radius,end=h.position+dir*h.limit;
                 if(Physics.Linecast(start,end,out var wall,1,QueryTriggerInteraction.Ignore))end=wall.point;
                 h.endpoint=end;
-                if(h.age>.6f)foreach(var target in Targets)
+                if(h.age>.6f)
                 {
-                    if(!target || !target.Alive || h.hit.Contains(target))continue;
-                    if(!target.OverlapsAttackHeight(h.position.y-.15f,h.position.y+.15f))continue;
+                    var strike=game.Strike(fighter);
                     float previousAge=Mathf.Max(.6f,h.age-dt);
                     float previousTurn=h.kind==ChampionHazardKind.WhipOrbit?Mathf.Clamp01((previousAge-.6f)/1.8f)*h.aux:Mathf.Lerp(-55,55,Mathf.Clamp01((previousAge-.6f)/1.8f));
-                    Vector3 delta=Planar(target.transform.position-h.position);float distance=delta.magnitude;
-                    float angle=Vector3.SignedAngle(h.velocity,delta,Vector3.up),swept=Mathf.DeltaAngle(previousTurn,turn),relative=Mathf.DeltaAngle(previousTurn,angle),padding=Mathf.Atan2(.38f,Mathf.Max(.1f,distance))*Mathf.Rad2Deg;
-                    bool crossed=swept>=0?relative>=-padding && relative<=swept+padding:relative<=padding && relative>=swept-padding;
-                    if(crossed && distance>=h.radius-.28f && distance<=h.limit+.28f && !Physics.Linecast(h.position,target.transform.position+Vector3.up*1.05f,1,QueryTriggerInteraction.Ignore))
-                    {h.hit.Add(target);target.ReceiveHazardHit(fighter,h.damage,40,h.unblockable,h.position-target.transform.position);}
+                    int steps=Mathf.Max(1,Mathf.CeilToInt(Mathf.Abs(turn-previousTurn)*Mathf.Deg2Rad*h.limit/.44f));
+                    for(int i=1;i<=steps;i++)
+                    {
+                        var axis=Quaternion.AngleAxis(Mathf.Lerp(previousTurn,turn,(float)i/steps),Vector3.up)*h.velocity;
+                        var from=h.position+axis*h.radius;
+                        var to=h.position+axis*h.limit;
+                        if(Physics.Linecast(from,to,out var stop,1,QueryTriggerInteraction.Ignore))to=stop.point;
+                        strike.Segment(from,to,.38f);
+                    }
+                    foreach(var target in Targets)
+                    {
+                        if(!target || !target.Alive || h.hit.Contains(target) || !strike.Hits(target))continue;
+                        if(Physics.Linecast(h.position,target.transform.position+Vector3.up*1.05f,1,QueryTriggerInteraction.Ignore))continue;
+                        h.hit.Add(target);target.ReceiveHazardHit(fighter,h.damage,40,h.unblockable,h.position-target.transform.position);
+                    }
                 }
             }
             else
@@ -188,10 +206,11 @@ namespace TomorinTrial
                     else{Deactivate(h);return;}
                 }
                 else h.position=next;
+                var strike=game.Strike(fighter).Segment(before,h.position,h.radius);
                 foreach(var target in Targets)
                 {
                     if(!target || !target.Alive || h.hit.Contains(target))continue;
-                    if(SegmentDistance(target.transform.position+Vector3.up*1.05f,before,h.position)>h.radius+.12f)continue;
+                    if(!strike.Hits(target))continue;
                     if(h.kind==ChampionHazardKind.Rocket){Explode(h,2.8f);return;}
                     h.hit.Add(target);target.ReceiveHazardHit(fighter,h.damage,35,h.unblockable,-h.velocity);
                     if(h.kind!=ChampionHazardKind.Boomerang){Deactivate(h);return;}
@@ -201,13 +220,14 @@ namespace TomorinTrial
         }
         void Explode(Hazard h,float radius)
         {
+            var strike=game.Strike(fighter);
+            if(h.kind==ChampionHazardKind.Rocket)strike.Ball(h.position,radius);
+            else strike.Ring(h.position,Mathf.Max(.1f,radius-.18f));
             game.Effects.Burst(h.position,TrialChampionCatalog.Color(Kind),24);game.Effects.Sound("heavy",h.position,.7f);
             foreach(var target in Targets)
             {
                 if(!target || !target.Alive)continue;
-                if(h.kind==ChampionHazardKind.Mine && !target.OverlapsAttackHeight(h.position.y-.1f,h.position.y+.3f))continue;
-                if(h.kind==ChampionHazardKind.Rocket && (target.transform.position+Vector3.up*1.05f-h.position).sqrMagnitude>radius*radius)continue;
-                if(Planar(target.transform.position-h.position).sqrMagnitude>Mathf.Max(.1f,radius-.18f)*Mathf.Max(.1f,radius-.18f))continue;
+                if(!strike.Hits(target))continue;
                 if(Physics.Linecast(h.position+Vector3.up*.25f,target.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))continue;
                 bool hit=target.ReceiveHazardHit(fighter,h.damage,40,h.unblockable,h.position-target.transform.position);
                 if(hit && Kind==ChampionKind.YaYa)target.ApplyCombatImpulse(Planar(h.position-target.transform.position).normalized*8);
@@ -215,13 +235,23 @@ namespace TomorinTrial
             Deactivate(h);
         }
         static void Deactivate(Hazard h){h.active=false;h.line.enabled=false;if(h.art)h.art.Hide();if(h.prop)h.prop.gameObject.SetActive(false);}
+#if UNITY_EDITOR
         public void CutHazards(Vector3 point,Vector3 forward,float reach,bool heavy)
+            =>CutHazards(game.Strike(game.Player).Arc(point,forward,reach,90,0,2.2f),heavy);
+#endif
+        internal void CutHazards(TrialStrike strike,bool heavy)
         {
             foreach(var h in hazards)
             {
                 if(!h.active || h.kind!=ChampionHazardKind.Mine && h.kind!=ChampionHazardKind.Turret && h.kind!=ChampionHazardKind.Silk && !(heavy && (h.kind==ChampionHazardKind.Rocket || h.kind==ChampionHazardKind.Pillar)))continue;
-                Vector3 nearest=h.position;if(h.kind==ChampionHazardKind.Silk){Vector3 ab=h.endpoint-h.position;nearest=h.position+ab*Mathf.Clamp01(Vector3.Dot(point-h.position,ab)/Mathf.Max(.01f,ab.sqrMagnitude));}
-                Vector3 delta=Planar(nearest-point);if(delta.sqrMagnitude>reach*reach || Vector3.Angle(forward,delta)>90 || Mathf.Abs(nearest.y-point.y)>2.2f)continue;
+                bool silk=h.kind==ChampionHazardKind.Silk;
+                if(!game.Intercepts(strike,h.position,silk?h.endpoint:h.position,silk?.30f:Mathf.Clamp(h.radius,.1f,.4f)))continue;
+                Vector3 nearest=h.position;
+                if(silk)
+                {
+                    var ab=h.endpoint-h.position;
+                    nearest+=ab*Mathf.Clamp01(Vector3.Dot(game.Player.transform.position-h.position,ab)/Mathf.Max(.01f,ab.sqrMagnitude));
+                }
                 game.Effects.Burst(nearest,TrialChampionCatalog.Color(Kind),8);Deactivate(h);
             }
         }

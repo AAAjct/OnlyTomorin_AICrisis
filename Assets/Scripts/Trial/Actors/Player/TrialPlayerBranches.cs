@@ -17,10 +17,16 @@ namespace TomorinTrial
         public const int LoftingDraw=68,AerialCascade=69;
         public const int ParryMirror=70,ParryAscend=71,SwordRecallCut=72,SwordRecallRise=73;
         public const int SwordGuardReturn=74,MirrorPrismStrike=75;
-        public const int EmberReturn=76, TwinFinish=77, ChaseRoll=78, MountainBreak=79;
+        public const int EmberReturn=76, TwinFinish=77, ChaseRoll=78, MountainBreak=79, GuardCleave=80;
+        public const int FrostDive=81,EmberDive=82,TwinDive=83;
+        internal const int SwordStep=84,FrostfireFinish=85;
+        internal const float FlameBeat=.48f,FlameHalf=.092f;
+        internal bool FlameStrike=>Combo==FrostfireFinish && Progress>=FlameBeat-FlameHalf;
+        internal static bool IsPlunge(int move)=>move is 20 or FrostDive or EmberDive or TwinDive;
+
         public bool WeakHeavy {get;private set;}
-        internal static bool GroundLight(int move)=>move is 0 or CrossDraw or LowReap or EmberReturn or TwinFinish or 16;
-        internal static bool GroundHeavy(int move)=>move is 0 or 18 or 19 or 15 or ChaseRoll or FlowingSweep or MountainBreak;
+        internal static bool GroundLight(int move)=>move is 0 or CrossDraw or LowReap or EmberReturn or TwinFinish or GuardCleave or DoubleFang or 16;
+        internal static bool GroundHeavy(int move)=>move is 0 or 18 or 19 or 15 or ChaseRoll or FlowingSweep or MountainBreak or FrostfireFinish;
         static int GroundLink(bool heavy,int move,bool nextHeavy)
         {
             if(heavy)
@@ -30,33 +36,42 @@ namespace TomorinTrial
             }
             return move switch
             {
-                0 or 16=>nextHeavy?15:CrossDraw,
+                0 or 16 or DoubleFang or GuardCleave=>nextHeavy?15:CrossDraw,
                 CrossDraw=>nextHeavy?ChaseRoll:LowReap,
                 LowReap=>nextHeavy?FlowingSweep:EmberReturn,
                 EmberReturn=>nextHeavy?MountainBreak:TwinFinish,
+                TwinFinish when nextHeavy=>FrostfireFinish,
                 _=>0
             };
         }
         internal static float GroundWindow(bool heavy,int move,bool nextHeavy)
         {
-            if(heavy)return move is 19 or MountainBreak?.85f:nextHeavy?.62f:.80f;
-            return move switch {CrossDraw=>.52f,LowReap=>.54f,EmberReturn=>.58f,TwinFinish=>.85f,_=>.50f};
+            if(heavy)return move is 19 or MountainBreak or FrostfireFinish?.77f:nextHeavy?.60f:.67f;
+            return move switch {0=>.50f,CrossDraw=>.49f,LowReap=>.51f,EmberReturn=>.47f,TwinFinish=>.70f,GuardCleave=>.58f,DoubleFang=>.69f,_=>.54f};
         }
         static float GroundDuration(bool heavy,int move)=>heavy?
-            move switch {0=>.72f,18=>.76f,19=>.92f,15=>.55f,ChaseRoll=>.82f,FlowingSweep=>.78f,_=>.96f}:
-            move switch {CrossDraw=>.50f,LowReap=>.55f,EmberReturn=>.58f,TwinFinish=>.76f,_=>.48f};
+            move switch {0=>.72f,18=>.76f,19=>.92f,15=>.55f,ChaseRoll=>.82f,MountainBreak=>.76f,FrostfireFinish=>.87f,FlowingSweep=>.78f,_=>.96f}:
+            move switch {0=>.425f,CrossDraw=>.45f,LowReap=>.45f,EmberReturn=>.43f,TwinFinish=>.57f,GuardCleave=>.57f,DoubleFang=>.71f,_=>.44f};
+
+        // Normalized instant at which the cutting edge passes the line of aim.
+        internal static float ContactBeat(bool heavy,int move)=>heavy?
+            move switch {ChaseRoll=>.47f,MountainBreak=>.36f,FrostfireFinish=>.24f,19=>.40f,18=>.36f,_=>.33f}:
+            move switch {0=>.24f,CrossDraw=>.25f,LowReap=>.27f,EmberReturn=>.24f,TwinFinish=>.284f,
+                AirPierce=>.30f,
+                DoubleFang=>.24f,16 or GuardCleave=>.30f,_=>.22f};
 
         (float damage,float posture) GroundHit(bool heavy)
         {
             if(!heavy)return Combo switch
             {
                 0=>(.90f,8),CrossDraw=>(1,9),LowReap=>(1.05f,10),EmberReturn=>(1.15f,12),
-                TwinFinish=>(1.55f,16),_=>(1.05f,10)
+                GuardCleave=>(2.45f,92),TwinFinish=>(1.55f,16),_=>(1.05f,10)
             };
             (float damage,float posture) hit=Combo switch
             {
                 0=>(1.90f,48),18=>(2.25f,60),19=>(2.80f,80),15=>(1.75f,42),
-                ChaseRoll=>(2,48),FlowingSweep=>(2.10f,52),_=>(3,96)
+                ChaseRoll=>(2,48),FlowingSweep=>(2.10f,52),
+                FrostfireFinish=>FlameStrike?(1.95f,68):(1.05f,28),_=>(3,96)
             };
             return WeakHeavy?(hit.damage*.55f,hit.posture*.15f):hit;
         }
@@ -92,6 +107,17 @@ namespace TomorinTrial
         void CollectAttackInputs(float dt,TrialInput input)
         {
             ReadHeldAttacks(input);
+            bool airborne=airborneCombo || !groundedAfterGravity;
+            if(airborne)
+            {
+                blockHeldHeavy=repeatHeavy;
+                // Discard pre-jump heavy presses without losing queued air cuts.
+                for(int i=attackInputs.Count;i>0;i--)
+                {
+                    var press=attackInputs.Dequeue();
+                    if(!press.heavy)attackInputs.Enqueue(press);
+                }
+            }
             // A press accepted for this roll must survive until its follow-up window,
             // including the first frame that crosses the threshold at low frame rates.
             if(!CombatFrozen && Action!=FighterAction.Dodge && attackInputs.Count>0)
@@ -113,7 +139,7 @@ namespace TomorinTrial
                 if(attackInputAge>lease)ClearAttackInputs();
             }
             if(input.Attack)QueueAttack(false);
-            if(input.Heavy)QueueAttack(true);
+            if(input.Heavy && !airborne)QueueAttack(true);
         }
         void QueueAttack(bool heavy)
         {
@@ -206,12 +232,12 @@ namespace TomorinTrial
             _=>LightHeavyBranch(move)
         };
         public static bool IsComboEnd(bool heavy,int move)=>
-            BasicAttacksOnly?(heavy?move is 19 or MountainBreak:move==TwinFinish):
+            BasicAttacksOnly?(heavy?move is 19 or MountainBreak or FrostfireFinish:move==TwinFinish):
             (heavy?HeavyLightBranch(move):NextLight(move))<0 && (heavy?HeavyHeavyBranch(move):LightHeavyBranch(move))<0;
         static float HeavyLinkProgress(int move)=>move==0?.53f:move==GatheredPierce?.61f:move==18?.59f:move==19?.74f:move==ParryMirror?.76f:move==AerialCascade?.80f:move==FallingDraw?.72f:move==AirFan?.78f:move==DoubleFang?.74f:move==ParryTriple?.70f:move==6?.70f:move==DodgeDragon?.84f:move==ThunderDragon?.62f:move==SpiralSword?.55f:.66f;
         public static bool IsAirBlade(int move)=>move>=AirBladeFirst && move<=AirBladeThird;
-        public static bool IsDive(int move)=>move==20 || move==AirSandDive;
+        public static bool IsDive(int move)=>IsPlunge(move) || move==AirSandDive;
         public static bool HasSwordContact(int move)=>move!=MirrorPrismStrike && move!=SwordGuardReturn && move!=AerialCascade && !IsBodyStrike(move) && move!=LowVault && move!=AirStep && move!=AirFan && move!=WallRebound && move!=DoubleFang && move!=3 && move!=6 && !IsAirBlade(move) && !IsDive(move) && move!=ParryTriple && move!=ThunderDragon && move!=SpiralSword && move!=DodgeDragon;
-        public bool IsFinishingCut=>Combo is TwinFinish or MountainBreak || Combo==WheelFinish || Combo==RollFlash || Combo==6 || Combo==14 || Combo==17 || Combo==19 || IsDive(Combo) || Combo==24;
+        public bool IsFinishingCut=>Combo is TwinFinish or GuardCleave or MountainBreak || FlameStrike || Combo==WheelFinish || Combo==RollFlash || Combo==6 || Combo==14 || Combo==17 || Combo==19 || IsDive(Combo) || Combo==24;
     }
 }

@@ -11,8 +11,14 @@ namespace TomorinTrial
 
         internal void EscapePressure()
         {
+            if(game.QuayDuel)
+            {
+                if(!scripted && !fighter.SingleMove && !duelDeflected && Slots>0 && !linkChecked &&
+                    Skill!=DeepFishSkill.None && Skill!=DeepFishSkill.Enrage)escapeQueued=true;
+                return;
+            }
             CancelAttack();
-            diveRest=5;lastOpener=DeepFishSkill.Breach;
+            lastOpener=DeepFishSkill.Breach;
             StartSkill(DeepFishSkill.Breach);
         }
 
@@ -20,7 +26,7 @@ namespace TomorinTrial
         void Hunt(Vector3 delta,float distance,float dt)
         {
             diveRest-=dt;undertowRest-=dt;
-            var forward=delta.normalized;
+            var forward=game.QuayDuel && distance<.05f?transform.forward:delta.normalized;
             var side=Vector3.Cross(Vector3.up,forward)*orbitSide;
             var edge=Vector3.ProjectOnPlane(transform.position-(game.QuayDuel?new Vector3(0,game.WaterY,-159):TrialWorld.BasinCenter),Vector3.up);
             bool blocked=Physics.SphereCast(transform.position+Vector3.up,.72f,forward,out var obstacle,distance,1,QueryTriggerInteraction.Ignore);
@@ -29,25 +35,39 @@ namespace TomorinTrial
             {
                 fighter.BossFace(forward,265,dt);fighter.BossMotion(0);return;
             }
+            if(game.QuayDuel && fighter.GiveSpace(distance,dt))
+            {
+                fighter.BossFace(forward,165,dt);fighter.BossMotion(0);return;
+            }
             bool retreat=regroupTime>0;
             regroupTime=Mathf.Max(0,regroupTime-dt);
+            if(game.QuayDuel && cooldown>Rest-.44f && distance<6 && !duel.Healing)
+            {
+                fighter.BossFace(forward,165,dt);fighter.BossMotion(0);return;
+            }
+            if(game.QuayDuel && cooldown<=0 && BaitPlayer(forward,distance,blocked,dt))return;
             if(cooldown<=0 && !retreat)
             {
                 var choice=game.QuayDuel?QuayOpening(distance,blocked):ReadOpening(distance,blocked);
+                if(!game.QuayDuel && !blocked && distance is >4.45f and <=8 && choice is DeepFishSkill.BellySlam or DeepFishSkill.TidalCharge
+                    && !duel.Charging && !duel.Healing && Random.value<ChainChance)
+                    choice=lastOpener==DeepFishSkill.RushTail?DeepFishSkill.RiptideRush:DeepFishSkill.RushTail;
                 if(choice!=DeepFishSkill.None)
                 {
-                    if(choice!=DeepFishSkill.Backwash)
+                    if(!game.QuayDuel && choice!=DeepFishSkill.Backwash)
                     {
                         fighter.BossFace(forward,265,dt);
                         if(Vector3.Angle(transform.forward,forward)>14)return;
                     }
                     comboDepth=0;lastOpener=choice;
-                    if(choice==DeepFishSkill.Breach)diveRest=5;
-                    if(choice==DeepFishSkill.Undertow)undertowRest=4;
                     StartSkill(choice);return;
                 }
             }
             float advance=distance>7?1.9f:retreat?-.85f:Mathf.Clamp((distance-3.25f)*.72f,-.8f,1);
+            // Arc out after a parried string, once the player's opening has elapsed.
+            bool peel=game.QuayDuel && duelDeflected && Time.time<parryTime && distance<6;
+            if(peel)
+                advance=Mathf.Clamp(distance-5.8f,-1.6f,0);
             var course=forward*advance+side*(distance>9?.38f:1);
             if(blocked && obstacle.distance<3)
             {
@@ -56,30 +76,45 @@ namespace TomorinTrial
             }
             if(!game.QuayDuel)course-=edge.normalized*Mathf.Max(0,edge.magnitude-17);
             fighter.BossFace(Vector3.Lerp(course.normalized,forward,Mathf.InverseLerp(.48f,0,cooldown)),235,dt);
-            fighter.BossMove(course.normalized*(distance>9?5.8f:Enraged?4.35f:3.45f),dt);
+            bool chase=game.QuayDuel && distance>6 && (duel.Kiting || duel.Healing || distance>9);
+            fighter.BossMove(course.normalized*(peel?6.6f:chase?8.4f:distance>9?5.8f:Enraged?4.35f:3.45f),dt);
             fighter.BossMotion(1);
+        }
+
+        bool WantsDive(float range)
+        {
+            float chance=Mathf.Lerp(.08f,.58f,Mathf.InverseLerp(5,13,range));
+            if(duel.Kiting)chance+=.22f;
+            if(range<6*Growth)
+            {
+                if(duel.Charging || duel.RepeatingLight)chance+=.42f;
+                else if(duel.LightPressure)chance+=.18f;
+            }
+            return Random.value<chance;
         }
 
         DeepFishSkill ReadOpening(float range,bool blocked)
         {
             bool dive=diveRest<=0 && lastOpener!=DeepFishSkill.Breach;
             if(blocked)return dive && pursuitTime>.65f?DeepFishSkill.Breach:DeepFishSkill.None;
+            if(range<27 && undertowRest<=0 && duel.HoldingGuard)return DeepFishSkill.Undertow;
             if(range>13)return dive?DeepFishSkill.Breach:DeepFishSkill.None;
+            if(dive && WantsDive(range))return DeepFishSkill.Breach;
             if(range>8)
             {
                 if(range<11 && (duel.Healing || duel.Charging))return DeepFishSkill.TidalCharge;
-                if(dive && (duel.Kiting || lastOpener==DeepFishSkill.BubbleBarrage))return DeepFishSkill.Breach;
-                return lastOpener==DeepFishSkill.BubbleBarrage?DeepFishSkill.None:DeepFishSkill.BubbleBarrage;
+                if(dive && (duel.Kiting || lastOpener==DeepFishSkill.RushTail))return DeepFishSkill.Breach;
+                return lastOpener==DeepFishSkill.RushTail?DeepFishSkill.None:DeepFishSkill.RushTail;
             }
             if(range<6 && undertowRest<=0 && (duel.HoldingGuard || duel.RepeatingParry || duel.EarlyDodge))
                 return DeepFishSkill.Undertow;
             if(range<4.1f)return TailOpening();
             if(dive && (duel.Kiting || lastOpener==DeepFishSkill.TidalCharge))return DeepFishSkill.Breach;
-            if(Enraged && duel.EarlyDodge)return DeepFishSkill.TideRake;
+            if(Enraged && duel.EarlyDodge)return DeepFishSkill.RiptideRush;
             if(range<6.4f && lastOpener!=DeepFishSkill.BellySlam && (duel.Charging || lastOpener==DeepFishSkill.Breach))
                 return DeepFishSkill.BellySlam;
             if(lastOpener==DeepFishSkill.TidalCharge || lastOpener==DeepFishSkill.RiptideRush)
-                return range<6.5f?DeepFishSkill.BellySlam:DeepFishSkill.BubbleBarrage;
+                return range<6.5f?DeepFishSkill.BellySlam:DeepFishSkill.RushTail;
             return Enraged && range>5?DeepFishSkill.RiptideRush:DeepFishSkill.TidalCharge;
         }
 
@@ -87,7 +122,7 @@ namespace TomorinTrial
         {
             if(landed)return true;
             float step=speed*dt;
-            float reach=WaterDuel?2.28f:1.78f;
+            float reach=WaterDuel?2.28f*Growth:1.78f;
             // Sweep to the first body along this step before the controllers can slide past each other.
             foreach(var target in Targets)
             {
@@ -106,7 +141,7 @@ namespace TomorinTrial
             {
                 fighter.BossMove(heading*(wall.collider?Mathf.Max(0,wall.distance-.06f):step),1);
                 Impact(transform.position);
-                float stun=game.QuayDuel?.45f:1.48f;
+                float stun=game.QuayDuel?.95f:1.48f;
                 CancelAttack();fighter.BossBegin(FighterAction.Stagger,stun);
                 return false;
             }

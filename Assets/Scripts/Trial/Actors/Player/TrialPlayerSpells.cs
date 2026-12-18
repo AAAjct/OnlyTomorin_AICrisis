@@ -188,15 +188,10 @@ namespace TomorinTrial
         {
             Vector3 center=(origin+end)*.5f;
             float halfLength=Mathf.Max(.65f,Vector3.Distance(origin,end)*.30f);
+            var strike=game.Strike(this).Box(center+Vector3.up*.925f,new Vector3(2*MirrorCutHalfWidth,2.35f,2*halfLength),Quaternion.LookRotation(forward));
             foreach(var target in game.Opponents(this))
             {
-                if(!target || !target.Alive || !target.OverlapsAttackHeight(center.y-.25f,center.y+2.1f))continue;
-                Vector3 offset=Vector3.ProjectOnPlane(target.transform.position-center,Vector3.up);
-                float along=Vector3.Dot(offset,forward);
-                float radius=target is TrialEnemy enemy?enemy.BodyRadius:.28f;
-                float width=MirrorCutHalfWidth+radius;
-                if(Mathf.Abs(along)>halfLength+radius ||
-                    (offset-forward*along).sqrMagnitude>width*width)continue;
+                if(!target || !target.Alive || !strike.Hits(target))continue;
                 if(Physics.Linecast(center+Vector3.up,target.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))continue;
                 SwordDamage(target,82f/MirrorCutCount,48f/MirrorCutCount,finish:false,flowing:true,hitStamina:HitStamina/MirrorCutCount);
                 if(game.HasResult || ChoosingBoon || !Alive)break;

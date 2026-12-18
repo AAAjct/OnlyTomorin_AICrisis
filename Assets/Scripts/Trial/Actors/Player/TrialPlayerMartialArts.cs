@@ -80,7 +80,7 @@ namespace TomorinTrial
         void TickMartialArts()
         {
             if(!IsMartialMove(Combo))return;
-            if((Combo==SwordRecallRise || Combo==ParryAscend || Combo==LoftingDraw) && Progress>=.08f && (swordMotionCues&1)==0)
+            if((Combo==SwordRecallRise || Combo==ParryAscend || Combo==LoftingDraw || Combo==LowVault || Combo==CloudRake) && Progress>=.08f && (swordMotionCues&1)==0)
             {swordMotionCues|=1;EmitSwordCue(TrialCombatCue.SwordLeap,swordStart,swordHeading,transform.position,1);}
             if(Combo==LowVault)
             {
@@ -93,13 +93,13 @@ namespace TomorinTrial
             {
                 swordEmissions++;
                 struck.Clear();
+                float reach=Combo==HiltStrike || Combo==ElbowBreak?2.0f:Combo==HeelTurn?2.7f:3.3f;
+                float angle=Combo==OrbitCut || Combo==VaultSweep?145:85;
+                var strike=game.Strike(this).Arc(transform.position,transform.forward,reach,angle,0,2.5f);
                 foreach(var enemy in game.Opponents(this))
                 {
                     if(!enemy || !enemy.Alive)continue;
-                    Vector3 delta=enemy.transform.position-transform.position;float height=Mathf.Abs(delta.y);delta.y=0;
-                    float body=enemy is TrialEnemy foe?foe.BodyRadius:.28f;
-                    float reach=Combo==HiltStrike || Combo==ElbowBreak?2.0f:Combo==HeelTurn?2.7f:3.3f;
-                    if(height>2.5f || delta.magnitude>reach+body || Vector3.Angle(transform.forward,delta)>(Combo==OrbitCut || Combo==VaultSweep?145:85))continue;
+                    if(!strike.Hits(enemy))continue;
                     if(Physics.Linecast(transform.position+Vector3.up,enemy.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))continue;
                     float damage=Combo==SwordRecallCut?48:Combo==ParryMirror?32:Combo==SwordRecallRise || Combo==ParryAscend?52:Combo==HiltStrike?16:Combo==HeelTurn?20:Combo==ElbowBreak?24:Combo==ScissorKick?18:Combo==CloudRake?24:Combo==FallingDraw?48:36;
                     int? finisherMoveId=Combo==SwordRecallCut || Combo==SwordRecallRise?swordMoveId:null;

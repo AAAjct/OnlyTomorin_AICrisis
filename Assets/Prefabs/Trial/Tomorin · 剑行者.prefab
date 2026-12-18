@@ -1955,7 +1955,7 @@ MeshRenderer:
   m_GameObject: {fileID: 9212443670979143196}
   m_Enabled: 1
   m_CastShadows: 0
-  m_ReceiveShadows: 0
+  m_ReceiveShadows: 1
   m_DynamicOccludee: 1
   m_StaticShadowCaster: 0
   m_MotionVectors: 1
@@ -1971,8 +1971,8 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: -8285282872461577440, guid: cd2d9c289a7c05e47aac505d8771c9ca, type: 3}
-  - {fileID: 2600500061614787831, guid: cd2d9c289a7c05e47aac505d8771c9ca, type: 3}
+  - {fileID: 2100000, guid: 2f2859087ca1f7d46b772fdc8516e70b, type: 2}
+  - {fileID: 2100000, guid: b8431ad58b52e9241bb4e7415fc90232, type: 2}
   - {fileID: 2100000, guid: d481b27dcb184cb4db4698a86c00003e, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0

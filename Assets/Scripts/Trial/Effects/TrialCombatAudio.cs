@@ -12,7 +12,7 @@ namespace TomorinTrial
         sealed class SoundBag { public int[] order;public int cursor,last=-1; }
         readonly Dictionary<string,SoundBag> soundBags=new Dictionary<string,SoundBag>();
         readonly Dictionary<string,float> nextFlightSound=new Dictionary<string,float>();
-        static readonly string[] ComboAudioKeys={"cutTwin","cutWheel","cutSky","cutEmber","cutLight","cutHeavy","cutThrust","cutRise","cutSweep","cutDraw","cutSpin","cutAir","moveHilt","moveKick","skillCrimson","skillMoon","spellThunder","skillSpiral","skillSakura","skillSand","skillRecall","impactBody","impactPierce"};
+        static readonly string[] ComboAudioKeys={"bladeContact","cutTwin","cutWheel","cutSky","cutEmber","cutLight","cutHeavy","cutThrust","cutRise","cutSweep","cutDraw","cutSpin","cutAir","moveHilt","moveKick","skillCrimson","skillMoon","spellThunder","skillSpiral","skillSakura","skillSand","skillRecall","impactBody","impactPierce"};
         static readonly HashSet<string> ComboAudioSet=new HashSet<string>(ComboAudioKeys);
         float nextFootstep;
         void LoadCombatAudio()
@@ -60,15 +60,16 @@ namespace TomorinTrial
             if(TrialPlayer.IsBodyStrike(move))return move==TrialPlayer.HiltStrike || move==TrialPlayer.ElbowBreak?"moveHilt":"moveKick";
             return move switch
             {
-                2 or 8 or 11 or 25 or TrialPlayer.BehindThrust or TrialPlayer.RollThrust or TrialPlayer.ThreadPierce or TrialPlayer.GatheredPierce or TrialPlayer.GuardNeedle or TrialPlayer.AirPierce or TrialPlayer.MoonChase=>"cutThrust",
+                2 or 8 or 11 or 25 or TrialPlayer.BehindThrust or TrialPlayer.RollThrust or TrialPlayer.ThreadPierce or TrialPlayer.GatheredPierce or TrialPlayer.GuardNeedle or TrialPlayer.MoonChase=>"cutThrust",
                 4 or 9 or 16 or 17 or TrialPlayer.CrossDraw or TrialPlayer.RetreatDraw or TrialPlayer.FallingDraw or TrialPlayer.SheathTurn or TrialPlayer.RollFlash or TrialPlayer.SwordRecallCut=>"cutDraw",
                 10 or 15 or 18 or 23 or TrialPlayer.RisingBridge or TrialPlayer.LoftingDraw or TrialPlayer.ParryAscend or TrialPlayer.SwordRecallRise=>"cutRise",
                 12 or 21 or 24 or TrialPlayer.GuardBloom or TrialPlayer.OrbitCut or TrialPlayer.SpiralSword=>"cutSpin",
+                TrialPlayer.AirPierce=>"cutHeavy",TrialPlayer.DoubleFang=>"cutRise",
                 TrialPlayer.EmberReturn=>"cutEmber",
-                TrialPlayer.TwinFinish or TrialPlayer.DoubleFang or TrialPlayer.AirCross=>"cutTwin",
-                TrialPlayer.WheelFinish or TrialPlayer.StormWheel or TrialPlayer.AirWheel=>"cutWheel",
+                TrialPlayer.AirCross or TrialPlayer.TwinDive or TrialPlayer.MountainBreak=>"cutTwin",
+                TrialPlayer.TwinFinish or TrialPlayer.WheelFinish or TrialPlayer.StormWheel or TrialPlayer.AirWheel or TrialPlayer.EmberDive=>"cutWheel",
                 TrialPlayer.AirBladeThird or TrialPlayer.AirFan or TrialPlayer.AerialCascade=>"cutSky",
-                1 or 7 or 22 or TrialPlayer.FlowingSweep or TrialPlayer.LowReap or TrialPlayer.ParryMirror=>"cutSweep",
+                1 or 7 or 22 or TrialPlayer.FrostfireFinish or TrialPlayer.FlowingSweep or TrialPlayer.LowReap or TrialPlayer.ParryMirror=>"cutSweep",
                 3 or TrialPlayer.AirBladeFirst or TrialPlayer.AirBladeSecond or TrialPlayer.AirStep or TrialPlayer.WallRebound or TrialPlayer.LowVault or TrialPlayer.VaultSweep or TrialPlayer.CloudRake=>"cutAir",
                 _=>heavy?"cutHeavy":"cutLight"
             };

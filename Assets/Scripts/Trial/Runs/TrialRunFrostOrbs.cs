@@ -6,7 +6,7 @@ namespace TomorinTrial
     // The run owns in-flight orbs so a cast already released survives the caster's death.
     internal sealed class TrialRunFrostOrbs
     {
-        const float Speed=11.5f, Lifetime=1.5f, Radius=.25f, PlayerRadius=.32f;
+        const float Speed=11.5f, Lifetime=1.5f, Radius=.25f;
         readonly TrialGame game;
         readonly List<Orb> pool=new List<Orb>();
         int nextId;
@@ -77,13 +77,14 @@ namespace TomorinTrial
                 bool blocked=Physics.SphereCast(orb.position,Radius,orb.direction,out var wall,distance,1,QueryTriggerInteraction.Ignore);
                 if(blocked)distance=wall.distance;
 
+                var strike=game.Strike(orb.source).Segment(orb.position,orb.position+orb.direction*distance,Radius);
                 TrialPlayer victim=null;
                 if(Mirror.NetworkServer.active)
                 {
                     foreach(var player in TrialNetworkManager.Current.Players)
-                        FindContact(orb,player,ref victim,ref distance);
+                        FindContact(strike,orb,player,ref victim,ref distance);
                 }
-                else FindContact(orb,game.Player,ref victim,ref distance);
+                else FindContact(strike,orb,game.Player,ref victim,ref distance);
 
                 orb.position+=orb.direction*distance;
                 if(victim || blocked)
@@ -101,20 +102,12 @@ namespace TomorinTrial
             }
         }
 
-        static void FindContact(Orb orb,TrialPlayer player,ref TrialPlayer victim,ref float distance)
+        static void FindContact(TrialStrike strike,Orb orb,TrialPlayer player,ref TrialPlayer victim,ref float distance)
         {
-            if(!player || !player.Alive || player.ChoosingBoon ||
-                !player.OverlapsAttackHeight(orb.position.y-Radius,orb.position.y+Radius))return;
-            var offset=player.transform.position-orb.position;offset.y=0;
-            float along=Vector3.Dot(offset,orb.direction);
-            float contactRadius=Radius+PlayerRadius;
-            float chord=contactRadius*contactRadius-(offset-orb.direction*along).sqrMagnitude;
-            if(chord<0)return;
-            float halfChord=Mathf.Sqrt(chord);
-            if(along+halfChord<0)return;
-            float entry=Mathf.Max(0,along-halfChord);
-            if(entry>distance || victim && entry>=distance)return;
-            victim=player;distance=entry;
+            if(!player || !player.Alive || player.ChoosingBoon || !strike.Hits(player))return;
+            float along=Mathf.Max(0,Vector3.Dot(player.transform.position-orb.position,orb.direction));
+            if(victim && along>=distance)return;
+            victim=player;distance=Mathf.Min(distance,along);
         }
 
         void Emit(TrialCombatCue cue,Vector3 point)

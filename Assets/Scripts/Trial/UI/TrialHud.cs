@@ -149,7 +149,7 @@ namespace TomorinTrial
             // An empty enemy list must not interrupt the rest of the HUD update.
             TrialEnemy boss=game.Enemies.Count>0?game.Enemies[^1]:null;
             if(game.IsChampionStage || game.IsRunStage)foreach(var e in game.Enemies)if(e && e.IsBoss && e.Alive && (!boss || !boss.IsBoss || !boss.Alive || (e.Champion && e.Champion.WindingUp)))boss=e;
-            bool showBoss=!game.IsArena && boss && boss.IsBoss && boss.Alive && boss.Awakened && game.Mode==TrialMode.Playing;
+            bool showBoss=!game.Finishing && !game.IsArena && boss && boss.IsBoss && boss.Alive && boss.Awakened && game.Mode==TrialMode.Playing;
             bossPanel.gameObject.SetActive(showBoss);
             arenaScore.gameObject.SetActive(game.IsArena && game.Mode==TrialMode.Playing&&!showBoss);
             if(showBoss)
@@ -160,7 +160,7 @@ namespace TomorinTrial
                     bossHealth.fillAmount=boss.Health/boss.MaxHealth;
                     posture.fillAmount=RemainingPosture(boss);
                 }
-                string nextName=boss.Champion?ChampionName(boss):"大肥鱼";
+                string nextName=boss.Champion?ChampionName(boss):boss.DisplayName;
                 if(shownBossName!=nextName){shownBossName=nextName;bossName.text=nextName;}
                 string nextSkill=game.QuayDuel?"":boss.Champion?ChampionSkill(boss):boss.Boss && boss.WindingUp?boss.Boss.SkillName:"";
                 bossSkill.gameObject.SetActive(!boss.Champion && nextSkill.Length>0);
@@ -256,7 +256,7 @@ namespace TomorinTrial
         void RefreshMenu()
         {
             if(game.Mode!=TrialMode.Paused)CloseSettings();
-            bool show=game.Mode!=TrialMode.Playing && !game.ResultInProgress;
+            bool show=game.Mode!=TrialMode.Playing && !game.ResultInProgress && !game.AutoRespawn;
             bool paused=game.Mode==TrialMode.Paused;
             menu.gameObject.SetActive(show && !paused);
             if(paused && !SettingsOpen)CyberMenu.SlidePanel(pauseGroup,pauseCard,true);

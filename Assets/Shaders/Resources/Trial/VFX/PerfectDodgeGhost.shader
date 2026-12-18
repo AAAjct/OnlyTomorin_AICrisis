@@ -65,15 +65,13 @@ Shader "Trial/Perfect Dodge Ghost"
             half4 Frag(Varyings input) : SV_Target
             {
                 half3 view=GetWorldSpaceNormalizeViewDir(input.positionWS);
-                half rim=pow(1-saturate(dot(normalize(input.normalWS),view)),2.6);
+                half rim=pow(1-saturate(abs(dot(normalize(input.normalWS),view))),2.6);
                 float2 paper=float2(input.positionWS.x+input.positionWS.z*.73,input.positionWS.y);
-                float grain=Noise(paper*float2(9,14))*.64+Noise(paper*float2(22,47))*.36;
-                float ink=smoothstep(_Dissolve-.08,_Dissolve+.12,grain);
-                half fringe=smoothstep(_Dissolve-.14,_Dissolve-.05,grain)*(1-ink)*saturate(_Dissolve*8);
-                half3 wash=_BaseColor.rgb*(.48+.52*grain);
-                half3 graphite=wash+half3(.043,.043,.047)*(rim*.72+fringe*.42);
-                half opacity=_BaseColor.a*(ink*(.68+rim*.26)+fringe*.32);
-                return half4(graphite,opacity);
+                float grain=Noise(paper*float2(6,9))*.58+Noise(paper*float2(32,46))*.42;
+                float erosion=_Dissolve*1.28;
+                half ink=smoothstep(erosion-.06,erosion+.06,grain);
+                half3 shadow=_BaseColor.rgb*.35+half3(.045,.052,.064)*rim*grain;
+                return half4(shadow,_BaseColor.a*ink);
             }
             ENDHLSL
         }

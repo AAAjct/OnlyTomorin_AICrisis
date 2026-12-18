@@ -16,12 +16,31 @@ namespace TomorinTrial
         MaterialPropertyBlock block;
         readonly Vector4[] ripples=new Vector4[10];
         readonly Vector4[] activeRipples=new Vector4[10];
-        int nextRipple;
         readonly Plane[] frustum=new Plane[6];
         MeshRenderer water;
         internal void Ripple(Vector3 position,float strength)
         {
-            ripples[nextRipple++%ripples.Length]=new Vector4(position.x,position.z,Time.time,strength);
+            int slot=0;
+            float weakest=float.MaxValue;
+            for(int i=0;i<ripples.Length;i++)
+            {
+                float amplitude=Amplitude(ripples[i]);
+                if(amplitude>=weakest)continue;
+                slot=i;weakest=amplitude;
+                if(weakest==0)break;
+            }
+            if(strength>=weakest)ripples[slot]=new Vector4(position.x,position.z,Time.time,strength);
+        }
+
+        static float Amplitude(Vector4 wave)
+        {
+            float fade=Mathf.Max(0,1-(Time.time-wave.z)/(1.25f+.65f*wave.w));
+            return wave.w*fade*fade;
+        }
+
+        internal void Wader(Vector3 point,Vector3 velocity)
+        {
+            block.SetVector("_Wader",new Vector4(point.x,point.z,velocity.x,velocity.z));
         }
 
         internal void Wake(Vector3 point,Vector3 velocity)
@@ -29,19 +48,28 @@ namespace TomorinTrial
             block.SetVector("_Wake",new Vector4(point.x,point.z,velocity.x,velocity.z));
         }
 
-        internal void Flow(Vector3 position,Vector3 forward,float radius,float strength,float lane)
+        internal void Flow(Vector3 position,Vector3 forward,float radius,float strength,float lane,float pool=0,TrialBoss boss=null)
         {
             block.SetVector("_Surge",new Vector4(position.x,position.z,radius,strength));
-            block.SetVector("_Course",new Vector4(forward.x,forward.z,lane,0));
-            // Pack the newest live waves once instead of computing age and fade per pixel.
-            int count=0,limit=Application.isMobilePlatform?4:ripples.Length;
-            float now=Time.time;
-            for(int i=0;i<ripples.Length && count<limit;i++)
+            block.SetVector("_Course",new Vector4(forward.x,forward.z,lane,pool));
+            // Reserve space for visible damage fronts before packing the strongest free waves.
+            int limit=Application.isMobilePlatform?4:ripples.Length;
+            int fronts=boss?boss.WaterWaves(activeRipples,limit):0;
+            int count=fronts;
+            foreach(var wave in ripples)
             {
-                var wave=ripples[(nextRipple+ripples.Length-1-i)%ripples.Length];
-                float age=now-wave.z;
-                if(wave.w==0 || age*.62f>=1)continue;
-                activeRipples[count++]=new Vector4(wave.x,wave.y,age*Mathf.Lerp(1.6f,4.4f,wave.w),wave.w*Mathf.Pow(1-age*.62f,2));
+                float amplitude=Amplitude(wave);
+                if(amplitude<=0)continue;
+                float age=Time.time-wave.z;
+                int slot=count;
+                while(slot>fronts && activeRipples[slot-1].w<amplitude)
+                {
+                    if(slot<limit)activeRipples[slot]=activeRipples[slot-1];
+                    slot--;
+                }
+                if(slot==limit)continue;
+                activeRipples[slot]=new Vector4(wave.x,wave.y,age*(1.45f+1.8f*wave.w),amplitude);
+                if(count<limit)count++;
             }
             block.SetFloat("_RippleCount",count);
             if(count>0)block.SetVectorArray("_Ripples",activeRipples);
@@ -111,7 +139,7 @@ namespace TomorinTrial
                 if(Application.isPlaying && Time.unscaledTime<nextRefresh)return;
             }
             float interval=mobile?(stationary?.065f:.032f):(stationary?.05f:.016f);
-            if(town)interval=stationary?.1f:mobile?.05f:.032f;
+            if(town)interval=stationary?.1f:mobile?.065f:.032f;
             nextRefresh=Time.unscaledTime+interval;
             previous=matrix;
             if(!mirror)
@@ -123,7 +151,7 @@ namespace TomorinTrial
                 data.renderShadows=false;data.renderPostProcessing=false;
                 data.requiresDepthTexture=false;data.requiresColorTexture=false;
             }
-            int width=mobile?320:768;
+            int width=mobile?288:town && Application.isPlaying?576:768;
             int height=Mathf.Max(128,Mathf.RoundToInt(width/source.aspect));
             if(!image || image.width!=width || image.height!=height)
             {

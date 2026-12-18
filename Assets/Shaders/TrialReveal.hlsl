@@ -1,5 +1,14 @@
 float4 _TownPlayer;
 
+half3 ValleyMist(half3 col,float3 world,float depth,half rain,half flash)
+{
+    half distanceFade=smoothstep(16,108,depth);
+    half low=1-smoothstep(8,33,world.y+3*sin(world.x*.21+world.z*.12));
+    half density=distanceFade*(.24+.18*rain)+low*smoothstep(14,60,depth)*.24;
+    half3 haze=lerp(half3(.18,.119,.121),half3(.19,.18,.22),low)+.36*flash;
+    return lerp(col,haze,density);
+}
+
 // Open the sightline from the lens to a vertical segment through the player.
 // The radius stays wide near the lens so entering a wall doesn't fill the view.
 void ClipMarket(float3 world, float2 pixel)
@@ -7,16 +16,19 @@ void ClipMarket(float3 world, float2 pixel)
 #ifdef REVEAL_MARKET
     if (_Ground > .5) return;
 #endif
-    if (_TownPlayer.w == 0 || world.y <= _TownPlayer.y + .025) return;
+    // Keep supporting surfaces intact through the controller's step height.
+    float aboveFeet = world.y - _TownPlayer.y;
+    if (_TownPlayer.w == 0 || aboveFeet <= .28) return;
     float3 eye = GetCameraPositionWS();
     float3 axis = _TownPlayer.xyz - eye;
     float3 offset = world - eye;
-    float t = max(0,dot(offset.xz,axis.xz) / max(dot(axis.xz,axis.xz),.001));
-    if (t >= 1) return;
+    float t = dot(offset.xz,axis.xz) / max(dot(axis.xz,axis.xz),.001);
+    if (t <= 0 || t >= 1) return;
     float3 delta = offset - axis*t;
     delta.y -= clamp(delta.y,.42*t,1.45*t);
     float visibility = smoothstep(.58*.58,1.02*1.02,dot(delta,delta));
     visibility = max(visibility,smoothstep(.88,1,t));
+    visibility = max(visibility,1-smoothstep(.28,.55,aboveFeet));
     float noise = frac(52.9829189*frac(dot(floor(pixel),float2(.06711056,.00583715))));
     clip(visibility-(noise*.998+.001));
 }

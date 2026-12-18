@@ -14,6 +14,7 @@ namespace TomorinTrial
         const float Seated = .79f;
 
         Transform scabbard;
+        internal bool SwordInHand=>weapon && sheathProgress<(offhandWeapon?.55f:Aligned);
         float sheathProgress = 1, emberSheath = 1, combatReadyRemaining, idlePhase, sheathFocus;
         bool swordGuidedByScabbard, drivingScabbardGrip;
         Vector3 guidedSwordPosition;
@@ -35,6 +36,12 @@ namespace TomorinTrial
         {
             var action = fighter.Action;
             // AirStep shares the light attack state, but a jump should not draw either sword.
+            if(action==FighterAction.Dodge && fighter.Combo!=7)
+            {
+                sheathProgress=fighter.Combo==TrialPlayer.SwordStep?0:1;
+                emberSheath=sheathProgress==0 && emberSheath<.55f?0:1;
+                return;
+            }
             if(IsJump(action,fighter.Combo))
             {
                 float settle=dt/DrawDuration;
@@ -42,13 +49,14 @@ namespace TomorinTrial
                 emberSheath=Mathf.MoveTowards(emberSheath,emberSheath>=.55f?1:0,settle);
                 return;
             }
-            bool needsBlade = fighter.Guarding || player.AirVolleyDescending ||
+            bool needsBlade = fighter.Guarding || player.AirVolleyDescending || player.Locked && action==FighterAction.Free ||
                 action == FighterAction.Light || action == FighterAction.Heavy || action == FighterAction.Charge ||
                 action == FighterAction.Dodge && fighter.Combo == 7;
             if(needsBlade)
             {
                 combatReadyRemaining = offhandWeapon?1.15f:CombatReadyTime;
-                float draw=offhandWeapon && action!=FighterAction.Light?.18f:DrawDuration;
+                float draw=action==FighterAction.Free && !fighter.Guarding?.32f:
+                    fighter.Guarding || action==FighterAction.Light || TrialPlayer.IsPlunge(fighter.Combo)?.072f:offhandWeapon?.16f:DrawDuration;
                 sheathProgress = Mathf.MoveTowards(sheathProgress,0,dt/draw);
                 if(offhandWeapon && (action!=FighterAction.Light || fighter.Combo!=0 || emberSheath<Seated))
                     emberSheath=Mathf.MoveTowards(emberSheath,0,dt/draw);
@@ -65,7 +73,7 @@ namespace TomorinTrial
             else if(sheathProgress > 0 && sheathProgress < 1 || emberSheath > 0 && emberSheath < 1)
             {
                 // An interrupted return brings the blade back into the hand.
-                float Interrupt(float s) => action==FighterAction.Dead || action==FighterAction.Dodge ? (s>=Seated?1:0)
+                float Interrupt(float s) => action==FighterAction.Dead ? (s>=Seated?1:0)
                     : s==1?1:Mathf.MoveTowards(s,0,dt/DrawDuration);
                 sheathProgress=Interrupt(sheathProgress);
                 emberSheath=Interrupt(emberSheath);
@@ -75,9 +83,47 @@ namespace TomorinTrial
         bool IsJump(FighterAction action,int combo)=>player && action==FighterAction.Light &&
             (combo==TrialPlayer.AirStep || combo==TrialPlayer.LowVault && takeoff==Takeoff.Roll);
 
+        Vector3 SwordSupport(float side)=>player.ClimbSupport+transform.right*(side*.19f);
+        static float BraceWeight(float p)=>Ease(0,.21f,p)*(1-Ease(.64f,.94f,p));
+
+        void BraceSword(Transform shoulder,float side,float p,ref Vector3 target)
+        {
+            var support=SwordSupport(side);
+            var reach=shoulder.position+transform.right*(side*.08f)-Vector3.up*.12f;
+            reach.y=Mathf.Max(reach.y,support.y+.08f);
+            var axis=(support-reach).normalized;
+            float weight=BraceWeight(p);
+            target=Vector3.Lerp(target,support-axis*(offhandWeapon?.99f:TipOnBlade),weight);
+        }
+
+        void AimClimbSword(Transform blade,float side,float p)
+        {
+            var support=SwordSupport(side);
+            var turn=Quaternion.FromToRotation(blade.up,support-blade.position);
+            blade.rotation=Quaternion.Slerp(Quaternion.identity,turn,
+                BraceWeight(p))*blade.rotation;
+        }
+
         void JumpPose(float p,out Vector3 hand,out Vector3 offhand,out Quaternion? ice,out Quaternion? ember,
             out float lean,out float twist,out float bank)
         {
+            if(player.Climbing)
+            {
+                if(player.SwordClimb)p=Mathf.InverseLerp(.24f,1,p);
+                float press=Ease(.05f,.62f,p);
+                lean=18+24*Mathf.Sin(p*Mathf.PI);twist=bank=0;
+                hand=new Vector3(.16f,.32f-.72f*press,.36f);
+                offhand=new Vector3(-.16f,hand.y,.36f);
+                Leg(leftLeg,leftFoot,-58*Mathf.Sin(p*Mathf.PI),transform.right);
+                Leg(rightLeg,rightFoot,28*(1-press),transform.right);
+                ice=ember=null;
+                if(player.SwordClimb)
+                {
+                    ice=Quaternion.Euler(108,24,0);
+                    ember=Quaternion.Euler(108,-24,0);
+                }
+                return;
+            }
             bool roll=takeoff==Takeoff.Roll,run=takeoff==Takeoff.Run;
             float drive=Ease(0,roll?.38f:run?.24f:.33f,p)*(1-Ease(.42f,.8f,p));
             float tuck=Ease(.15f,.47f,p)*(1-Ease(.59f,.96f,p));

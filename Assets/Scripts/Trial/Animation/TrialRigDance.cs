@@ -1,111 +1,351 @@
 using UnityEngine;
+using static TomorinTrial.TrialPlayer;
 
 namespace TomorinTrial
 {
     public sealed partial class TrialRig
     {
-        // Local wrist paths, blade pitch/yaw and separate hip and shoulder turns.
-        // Blade directions are relative to travel so shoulder turns cannot swing them behind the body.
-        readonly struct DanceKey
+        // The wrist, luminous edge and impact tangent sample the same oriented arc.
+        readonly struct Stroke
         {
-            public readonly Vector3 right,left,body,hips;
-            public readonly Vector2 ice,ember;
-            public DanceKey(Vector3 right,Vector2 ice,Vector3 left,Vector2 ember,
-                Vector3 body,float turn,float stride,float drop)
+            public readonly float beat,half,angle,radius,span;
+            public readonly Vector3 origin;
+            public readonly Quaternion plane;
+            public readonly bool left;
+            public bool Pierce=>angle==0;
+            public Stroke(bool left,float beat,float half,float bank,float angle,float height,float radius,float pitch=0,float offset=0,float yaw=0,float span=0)
             {
-                this.right=right;this.ice=ice;this.left=left;this.ember=ember;
-                this.body=body;hips=new Vector3(turn,stride,drop);
+                this.left=left;this.beat=beat;this.half=half;this.angle=angle;this.radius=radius;this.span=span;
+                origin=new Vector3(offset,height,.06f);
+                plane=Quaternion.Euler(pitch,yaw,bank);
+            }
+            public float Sweep(float p)=>Ease(beat-half,beat+half,p);
+            public float Yaw(float t)=>span>0?Mathf.Atan2((2*t-1)*span,radius)*Mathf.Rad2Deg:(2*t-1)*angle;
+            public Vector3 Direction(float t)=>plane*Quaternion.Euler(0,Yaw(t),0)*Vector3.forward;
+            public Vector3 Tip(float t)=>span>0?plane*new Vector3((2*t-1)*span,0,radius):Direction(t)*radius;
+            public Vector3 Tangent=>plane*(Pierce?Vector3.forward:Vector3.right);
+            public bool Active(float from,float to)=>radius>0 && from<beat+half && to>=beat-half;
+
+            // Sweep the blade's ground projection between ticks. Subdivide fast turns so a
+            // low frame rate cannot leave gaps between the boxes at the outer edge.
+            public void SweepGround(TrialStrike strike,Transform actor,float from,float to,float scale)
+            {
+                if(!Active(from,to))return;
+                float start=Sweep(from),end=Sweep(to);
+                int steps=Mathf.Max(1,Mathf.CeilToInt((end-start)*angle*2/12));
+                Vector3 pivot=actor.TransformPoint(new Vector3(origin.x,TrialFighter.GroundMeleeHeight*.5f,origin.z));
+                Vector3 a=Tip(start);
+                for(int i=1;i<=steps;i++)
+                {
+                    Vector3 b=Tip(Mathf.Lerp(start,end,i/(float)steps));
+                    Vector3 axis=(a+b).normalized;
+                    // Only the portion below head level can reach a grounded opponent.
+                    float length=(span>0?(a+b).magnitude*.5f:radius)*scale;
+                    if(axis.y>0)length=Mathf.Min(length,(1.75f-origin.y)/axis.y);
+                    axis.y=0;
+                    float reach=length*axis.magnitude;
+                    if(reach>.22f)
+                    {
+                        Vector3 forward=actor.TransformDirection(axis.normalized);
+                        float width=.18f+scale*new Vector2(b.x-a.x,b.z-a.z).magnitude;
+                        strike.Box(pivot+forward*((reach+.22f)*.5f),
+                            new Vector3(width,TrialFighter.GroundMeleeHeight,reach-.22f),Quaternion.LookRotation(forward));
+                    }
+                    a=b;
+                }
             }
         }
 
-        // Frame 3 crosses the centre line. Frame 5 carries the weight into the next step.
-        static readonly DanceKey Ready=new(new(.398f,.682f,.305f),new(112,12),new(-.416f,.607f,.196f),new(121,-18),new(4,-6,0),0,0,0);
-        static readonly DanceKey[] Opening={
-            Ready,
-            new(new(.54f,1.39f,.19f),new(34,64),new(-.39f,.74f,.23f),new(114,-35),new(5,24,-9),18,12,.04f),
-            new(new(.56f,1.35f,.38f),new(50,51),new(-.53f,.82f,.12f),new(105,-62),new(9,13,-5),6,-11,.06f),
-            new(new(.21f,1.11f,.81f),new(87,0),new(-.54f,.91f,.07f),new(97,-78),new(18,-16,5),-19,-33,.11f),
-            new(new(-.06f,.81f,.64f),new(118,-61),new(-.50f,.88f,.11f),new(94,-73),new(22,-28,11),-26,-32,.15f),
-            new(new(.12f,.76f,.54f),new(116,-52),new(-.45f,.74f,.24f),new(118,-60),new(17,-17,7),-19,-25,.11f)
-        };
-        static readonly DanceKey[] Rising={
-            Opening[^1],
-            new(new(.35f,.87f,.25f),new(105,20),new(-.53f,.69f,.26f),new(129,-52),new(19,-26,9),-21,-22,.14f),
-            new(new(.5f,.84f,.13f),new(115,55),new(-.49f,.75f,.51f),new(122,-44),new(15,-16,6),-7,9,.13f),
-            new(new(.56f,.86f,.09f),new(103,78),new(-.17f,1.08f,.84f),new(86,0),new(7,20,-6),22,35,.05f),
-            new(new(.54f,.76f,.16f),new(103,75),new(.10f,1.41f,.56f),new(44,51),new(-4,31,-10),27,28,.01f),
-            new(new(.50f,.71f,.19f),new(101,69),new(-.04f,1.49f,.45f),new(31,52),new(2,25,-6),21,20,.02f)
-        };
-        static readonly DanceKey[] Sweep={
-            Rising[^1],
-            new(new(.54f,.76f,.05f),new(97,91),new(-.23f,1.32f,.38f),new(42,-11),new(8,32,-11),29,26,.06f),
-            new(new(.6f,.74f,.38f),new(93,65),new(-.49f,1.17f,.13f),new(62,-51),new(24,19,-5),9,9,.19f),
-            new(new(.22f,.76f,.78f),new(90,0),new(-.53f,1.12f,.07f),new(73,-81),new(29,-22,4),-26,-29,.24f),
-            new(new(-.13f,.74f,.54f),new(89,-82),new(-.52f,.98f,.09f),new(91,-94),new(23,-39,8),-39,-36,.18f),
-            new(new(.05f,1.05f,.42f),new(66,-61),new(-.45f,.78f,.15f),new(106,-81),new(13,-24,5),-27,-24,.08f)
-        };
-        static readonly DanceKey[] Slide={
-            Sweep[^1],
-            new(new(.29f,1.18f,.35f),new(47,14),new(-.50f,1.38f,.21f),new(31,-67),new(5,-30,12),-22,-13,.15f),
-            new(new(.52f,1.08f,.21f),new(63,59),new(-.53f,1.36f,.49f),new(43,-48),new(9,-11,8),-6,16,.06f),
-            new(new(.53f,1.06f,.14f),new(72,76),new(-.16f,1.10f,.81f),new(86,0),new(16,20,-8),22,38,.12f),
-            new(new(.45f,1.05f,.12f),new(73,72),new(.08f,.78f,.61f),new(126,55),new(22,34,-10),31,35,.17f),
-            new(new(.41f,1.06f,.24f),new(64,49),new(-.04f,.74f,.51f),new(119,60),new(16,26,-8),23,24,.12f)
-        };
-        static readonly DanceKey[] Finish={
-            Slide[^1],
-            new(new(.11f,1.41f,.47f),new(21,-39),new(-.08f,1.28f,.62f),new(32,42),new(11,15,-3),11,11,.09f),
-            new(new(-.18f,1.53f,.51f),new(28,-51),new(.09f,1.36f,.63f),new(37,53),new(4,3,1),0,-9,.025f),
-            new(new(.08f,1.14f,.76f),new(88,0),new(-.13f,1.05f,.79f),new(88,-2),new(19,-7,3),-8,-31,.12f),
-            new(new(.52f,.84f,.50f),new(125,48),new(-.52f,.8f,.47f),new(122,-48),new(32,-12,6),-13,-39,.21f),
-            new(new(.49f,.82f,.32f),new(117,61),new(-.51f,.8f,.31f),new(115,-61),new(15,-9,5),-11,-31,.10f)
-        };
-        static Vector3 Curve(Vector3 a,Vector3 b,Vector3 c,Vector3 d,float u)
+        internal static bool HeavyActive(int move,float from,float to)
         {
-            // Cubic B-spline. Shared control points carry velocity across input links.
-            float v=1-u;
-            return (a*(v*v*v)+b*(4-6*u*u+3*u*u*u)+c*(4-6*v*v+3*v*v*v)+d*(u*u*u))/6;
+            var (first,second)=Score(move,true);
+            return first.Active(from,to) || second.Active(from,to);
         }
 
-        void Dance(int move,float p,ref Vector3 hand,ref Vector3 offhand,ref Quaternion? ice,
-            ref Quaternion? ember,ref float lean,ref float twist,ref float bank,ref Quaternion rootTurn)
+        internal void SweepLight(TrialStrike strike,float from)
         {
-            var keys=move switch {0=>Opening,TrialPlayer.CrossDraw=>Rising,TrialPlayer.LowReap=>Sweep,TrialPlayer.EmberReturn=>Slide,_=>Finish};
-            var before=keys==Opening?null:keys==Rising?Opening:keys==Sweep?Rising:keys==Slide?Sweep:Slide;
-            var after=keys==Opening?Rising:keys==Rising?Sweep:keys==Sweep?Slide:keys==Slide?Finish:null;
-            float link=keys==Finish?.58f:TrialPlayer.GroundWindow(false,move,false);
-            float frame=p<.30f?p*10:3+2*(p-.30f)/(link-.30f);
-            int k=Mathf.Min((int)frame,keys.Length-2);
-            float u=Mathf.Clamp01(frame-k);
-            var a=k==0 && before!=null?before[^2]:keys[Mathf.Max(k-1,0)];
-            var b=keys[k];var c=keys[k+1];
-            var d=k==keys.Length-2 && after!=null?after[1]:keys[Mathf.Min(k+2,keys.Length-1)];
-            float settle=Ease(keys==Finish?.69f:link,1,p);
-            hand=Vector3.Lerp(Curve(a.right,b.right,c.right,d.right,u),Ready.right,settle);
-            offhand=Vector3.Lerp(Curve(a.left,b.left,c.left,d.left,u),Ready.left,settle);
-            // Pelvis leads, shoulders follow, the tips finish last.
-            float lead=u*(1-u);
-            Vector3 body=Vector3.Lerp(Curve(a.body,b.body,c.body,d.body,u+.32f*lead),Ready.body,settle);
-            Vector3 hips=Curve(a.hips,b.hips,c.hips,d.hips,u+.56f*lead);
-            lean=body.x;twist=body.y;bank=body.z;
-            rootTurn=Quaternion.Euler(0,hips.x*(1-settle),0);
-            float stride=hips.y*(1-settle);
-            bool leftStep=move is TrialPlayer.CrossDraw or TrialPlayer.EmberReturn;
-            float lift=Mathf.Sin(Mathf.PI*TrialPlayer.CutStride(move,p))*12;
-            Leg(leftLeg,leftFoot,-stride-(leftStep?lift:0));
-            Leg(rightLeg,rightFoot,stride-(leftStep?0:lift));
-            model.localPosition+=new Vector3(-stride*.0023f,-hips.z*(1-settle),Mathf.Abs(stride)*.002f);
-            ice=Quaternion.Inverse(rootTurn)*Quaternion.Euler(Vector3.Lerp(Curve(a.ice,b.ice,c.ice,d.ice,u-.41f*lead),Ready.ice,settle));
-            ember=Quaternion.Inverse(rootTurn)*Quaternion.Euler(Vector3.Lerp(Curve(a.ember,b.ember,c.ember,d.ember,u-.41f*lead),Ready.ember,settle));
-            if(!offhandWeapon && leftStep)
+            var (first,second)=Score(player.Combo,false);
+            first.SweepGround(strike,transform,from,player.Progress,player.ReachScale);
+            second.SweepGround(strike,transform,from,player.Progress,player.ReachScale);
+        }
+
+        internal void SweepHeavy(TrialStrike strike,float from)
+        {
+            var (first,second)=Score(player.Combo,true);
+            if(!player.FlameStrike)first.SweepGround(strike,transform,from,player.Progress,player.ReachScale);
+            second.SweepGround(strike,transform,from,player.Progress,player.ReachScale);
+        }
+
+        static (Stroke first,Stroke second) Score(int move,bool heavy)
+        {
+            float b=ContactBeat(heavy,move);
+            // Bank is measured from screen right. Each half-angle is swept on either side of contact.
+            return move switch
             {
-                hand=new Vector3(-offhand.x,offhand.y,offhand.z);
-                offhand=new Vector3(-.41f,.82f,.19f);
-                var direction=rootTurn*ember.Value*Vector3.up;
-                direction.x=-direction.x;
-                ice=Quaternion.Inverse(rootTurn)*Quaternion.FromToRotation(Vector3.up,direction);
+                0 when !heavy=>(new(false,b,.145f,178,85,1.12f,1.78f,-2),default),
+                CrossDraw=>(new(true,b,.15f,26,91,1.28f,1.77f,-18),default),
+                LowReap=>(new(false,b,.14f,-42,56,1.39f,1.86f,-5,-.29f),default),
+                EmberReturn=>(new(true,b,.15f,213,81,1.36f,1.75f,-3),default),
+                TwinFinish=>(new(false,.365f,.247f,172,180,.98f,2.22f,yaw:-90),new(true,.365f,.247f,186,180,.73f,2.12f,yaw:90)),
+                16=>(new(false,b,.17f,21,108,1.03f,1.84f,-6),default),
+                GuardCleave=>(new(false,b,.15f,-25,99,1.09f,1.98f),new(true,b+.052f,.15f,156,96,1.04f,1.91f)),
+                DoubleFang=>(new(false,b,.11f,0,0,1.01f,2.3f,3,.17f),new(true,b+.35f,.115f,0,0,.78f,2.48f,-7,-.16f)),
+                0=>(new(false,b,.15f,206,92,1.08f,1.84f,-4),default),
+                18=>(new(true,b,.16f,26,92,1.13f,1.92f,-5),default),
+                19=>(new(false,b,.126f,-68,34,1.31f,1.97f,0,.32f),new(true,b+.025f,.125f,-112,34,1.31f,1.97f,0,-.32f)),
+                15=>(new(true,b,.16f,7,86,.98f,1.75f,-5),new(false,b+.064f,.14f,198,86,.8f,1.72f,-1)),
+                ChaseRoll=>(new(false,b,.118f,159,96,1.02f,1.88f,-5),default),
+                FlowingSweep=>(new(true,b,.25f,5,178,.83f,1.98f,-4),default),
+                MountainBreak=>(new(false,b,.147f,209,42,1.36f,2.72f,span:2.4f),new(true,b,.147f,-29,42,1.36f,2.72f,span:2.4f)),
+                FrostfireFinish=>(new(false,b,.145f,173,105,.69f,2.24f,-3),new(true,FlameBeat,FlameHalf,-77,62,1.23f,2.65f,offset:-.12f)),
+                AirCross=>(new(false,b,.145f,221,103,.83f,2.14f,-3),new(true,b+.06f,.145f,-32,97,1.04f,2.06f,-3)),
+                AirWheel=>(new(true,b,.214f,162,179,.85f,2.4f,yaw:90),default),
+                AirPierce=>(new(false,b,.205f,0,0,0,2.95f),new(true,b,.205f,0,0,0,2.95f)),
+                FrostDive=>(new(false,.208f,.164f,219,81,1.16f,1.92f,3),default),
+                EmberDive=>(new(true,.23f,.212f,-14,178,.80f,1.84f,4),default),
+                TwinDive=>(new(false,.22f,.105f,0,0,2.14f,2.17f,90,.55f),new(true,.22f,.105f,0,0,2.14f,2.17f,90,-.55f)),
+                20=>(new(false,.23f,.17f,-78,42,1.21f,1.56f,4,.18f),new(true,.23f,.17f,-102,42,1.21f,1.56f,4,-.18f)),
+                _=>default
+            };
+        }
+
+        // A horizontal bow wraps from the left flank around the sword tips to the right flank.
+        static Vector3 ThrustPoint(float t)
+        {
+            float angle=(t-.5f)*3.72f;
+            // Stretch only the trailing ends, leaving the crest aligned with the sword tips.
+            float tail=Mathf.InverseLerp(.94f,1.86f,Mathf.Abs(angle));
+            return new Vector3(1.46f*Mathf.Sin(angle),.89f,1.85f*Mathf.Cos(angle)-1.48f*tail*tail);
+        }
+
+        void Dance(int move,bool heavy,float p,ref Vector3 hand,ref Vector3 offhand,
+            ref Quaternion? ice,ref Quaternion? ember,ref float lean,ref float twist,ref float bank,ref Quaternion rootTurn)
+        {
+            if(move==AirPierce)
+            {
+                var arc=Score(move,false).first;
+                float drive=Ease(arc.beat-arc.half,arc.beat+.015f,p);
+                float recover=Ease(.40f,1,p);
+                float push=drive*(1-recover);
+                lean=24*push-6*(1-drive)+8*recover;twist=bank=0;
+                model.localPosition+=Vector3.forward*(.14f*push);
+                Leg(rightLeg,rightFoot,24+45*push-14*recover,transform.right);
+                Leg(leftLeg,leftFoot,-38+74*push+19*recover,transform.right);
+                hand=Vector3.Lerp(new Vector3(.36f,.92f,-.15f+.79f*drive),
+                    new Vector3(.51f,.69f,.09f),recover);
+                offhand=new Vector3(-hand.x,hand.y,hand.z);
+                ice=Quaternion.Euler(90+42*recover,62*recover,0);
+                ember=Quaternion.Euler(90+42*recover,-62*recover,0);
+                if(p>=arc.beat-arc.half && p<=.46f)cuttingBlade=weapon;
+                return;
             }
-            if(p>=.16f && p<=.54f)cuttingBlade=leftStep && offhandWeapon?offhandWeapon:weapon;
+            if(move==TwinDive)
+            {
+                float settle=player.SwordLandingBlend;
+                float squash=Mathf.Sin(settle*Mathf.PI);
+                model.localPosition-=Vector3.up*(.059f*squash);
+                lean=24*squash;twist=bank=0;
+                Leg(leftLeg,leftFoot,-24*settle,transform.right);
+                Leg(rightLeg,rightFoot,24*settle,transform.right);
+                hand=new Vector3(.55f,1.05f-.32f*settle,.13f+.17f*settle);
+                offhand=new Vector3(-hand.x,hand.y,hand.z);
+                float spread=Ease(.33f,1,settle);
+                ice=Quaternion.Euler(180-71*spread,87,0);
+                ember=Quaternion.Euler(180-71*spread,-87,0);
+                return;
+            }
+            var (first,second)=Score(move,heavy);
+            bool pair=second.radius>0,air=move is AirCross or AirWheel;
+            bool plunge=IsPlunge(move);
+            float land=plunge?player.SwordLandingBlend:0;
+            bool wheel=move is FlowingSweep or AirWheel or EmberDive;
+            bool overhead=move==19;
+            bool low=move==ChaseRoll;
+            bool secondBeat=move==DoubleFang && p>.405f;
+            var lead=secondBeat?second:first;
+            float beat=lead.beat;
+            float load=Ease(secondBeat?.405f:0,beat-lead.half*.56f,p);
+            float release=Ease(pair?second.beat+second.half:beat+lead.half,air?.86f:.94f,p);
+            float weight=load*(1-release);
+            float turn=Ease(beat-lead.half-.055f,beat+lead.half-.025f,p);
+            float plant=Ease(secondBeat?.405f:0,beat+.026f,p)*(1-release);
+            float side=lead.left?-1:1;
+            float sign=lead.Pierce?-side:Mathf.Sign(lead.Tangent.x);
+            float swing=(turn*2-1)*weight;
+            float yaw=sign*swing*(overhead?7:heavy?36:27);
+            float stride=side*(heavy?38:30)*plant;
+            float dip=low?.21f:overhead?.26f:heavy?.16f:.095f;
+            lean=5+(low?22:overhead?32:lead.Pierce?25:heavy?18:11)*plant;
+            twist=sign*swing*(overhead?5:heavy?31:23);
+            bank=-sign*swing*(low?15:air?24:9);
+            if(move==0 && !heavy)
+            {
+                yaw=-21*swing;
+                stride=26*plant;
+                lean=5+5*plant;
+                dip=.035f;
+                bank=0;
+            }
+            if(move==CrossDraw)
+            {
+                float arc=first.Sweep(p);
+                yaw=(-33+66*arc)*weight;
+                twist=18*swing;
+                stride=-34*plant;
+                lean=5+(26-41*arc)*weight;
+                bank=-16*swing;
+                dip=.19f*(1-arc);
+            }
+            if(move==LowReap)
+            {
+                float chop=first.Sweep(p);
+                yaw=16*swing;
+                twist=14*swing;
+                stride=38*plant;
+                lean=5+(39*chop-12)*weight;
+                bank=16*swing;
+                dip=.15f*chop;
+            }
+            if(move==18)
+            {
+                float rise=Ease(beat-.06f,beat+.12f,p);
+                lean+=weight*(13-32*rise);
+                dip*=1.5f*(1-rise);
+            }
+            if(move==EmberReturn)
+            {
+                float drop=first.Sweep(p);
+                yaw=-38*swing;
+                stride=-34*plant;
+                lean=5+(32*drop-8)*weight;
+                dip=.13f*drop;
+                bank=14*swing;
+            }
+            if(overhead)lean-=17*weight*(1-turn);
+            if(wheel)
+            {
+                float spin=lead.Sweep(p);
+                yaw=sign*(spin*360-180)*Ease(0,beat*.65f,p);
+                yaw+=sign*180*Ease(beat+lead.half,.85f,p);
+                if(move==AirWheel)yaw=-360*spin;
+                twist=sign*(1-2*spin)*24*weight;
+                bank=(move==AirWheel?34:12)*Mathf.Sin(Mathf.PI*spin);
+                stride=39*Mathf.Cos(spin*Mathf.PI)*weight;
+            }
+            if(move==DoubleFang)
+            {
+                // Transfer weight between the two thrusts without snapping back to ready.
+                float pass=Ease(.32f,.51f,p);
+                stride=36*(1-2*pass)*Ease(0,.22f,p)*(1-release);
+                yaw=twist=-stride*.78f;
+                lean=6+24*(first.Sweep(p)*(1-pass)+second.Sweep(p))*(1-release);
+                bank=stride*.24f;
+                plant=Mathf.Abs(stride)/36;
+            }
+            if(move==FrostfireFinish)
+            {
+                // Sink into the ice sweep, then transfer the step to the overhead ember cut.
+                float sweep=first.Sweep(p),lift=Ease(first.beat,second.beat-second.half,p),drop=second.Sweep(p);
+                yaw=(39-84*sweep+54*drop)*weight;
+                twist=(21-46*sweep+36*drop)*weight;
+                bank=(-12+22*sweep-14*drop)*weight;
+                stride=(34-72*Ease(.30f,second.beat,p))*plant;
+                lean=5+(20-31*lift+43*drop)*weight;
+                dip=.19f*(1-lift)+.23f*drop;
+            }
+            if(move==MountainBreak)
+            {
+                // Open high, cross in front of the chest and settle into the forward step.
+                float cross=first.Sweep(p);
+                yaw=twist=bank=0;
+                lean=5+weight*(32*cross-9);
+                stride=34*plant;
+                dip=.09f*cross;
+            }
+            if(move==TwinFinish)
+            {
+                float spin=first.Sweep(p);
+                yaw=-360*spin;
+                bank=7*Mathf.Sin(2*Mathf.PI*spin);
+                twist=13*(1-2*spin)*weight;
+                lean=6+13*Mathf.Sin(Mathf.PI*spin);
+                stride=26*Mathf.Cos(Mathf.PI*spin)*weight;
+                dip=.055f;
+            }
+            if(plunge)
+            {
+                float recoil=Mathf.Sin(land*Mathf.PI);
+                lean=23*plant+recoil*11;
+                dip=.058f*recoil;
+                stride=(move==EmberDive?-1:1)*Mathf.Lerp(48,23,land);
+                if(move==EmberDive)yaw=Mathf.Lerp(yaw,360,land);
+            }
+            float tuck=air?34+14*Mathf.Sin(p*Mathf.PI):0;
+            Leg(leftLeg,leftFoot,-stride-tuck);
+            Leg(rightLeg,rightFoot,stride+tuck*.57f);
+            model.localPosition+=new Vector3(move is TwinFinish or MountainBreak?0:sign*swing*.085f,air?0:-dip*plant,.10f*plant);
+            rootTurn=Quaternion.Euler(0,yaw,air?bank*.5f:0);
+
+            hand=new Vector3(.42f,.73f+.19f*weight,.30f-.48f*weight);
+            offhand=new Vector3(-hand.x,hand.y,hand.z);
+            ice=Quaternion.Euler(111-36*weight,18+97*weight,0);
+            ember=Quaternion.Euler(118-33*weight,-21-98*weight,0);
+            if(move==CrossDraw)
+            {
+                hand=Vector3.Lerp(hand,new Vector3(.37f,.76f,.17f),weight);
+                ice=Quaternion.Euler(111-12*weight,18+38*weight,0);
+            }
+            if(move==LowReap)
+            {
+                float gather=Ease(beat,beat+first.half+.06f,p);
+                offhand=Vector3.Lerp(offhand,new Vector3(-.42f+.25f*gather,.94f+.32f*gather,.45f*gather),weight);
+                ember=Quaternion.Euler(118-64*weight,-21+(-57+98*gather)*weight,0);
+            }
+            if(first.left && offhandWeapon)Trace(first,p,rootTurn,ref offhand,ref ember);
+            else Trace(first,p,rootTurn,ref hand,ref ice);
+            if(pair && offhandWeapon)
+            {
+                if(second.left)Trace(second,p,rootTurn,ref offhand,ref ember);
+                else Trace(second,p,rootTurn,ref hand,ref ice);
+            }
+            else if(secondBeat)Trace(second,p,rootTurn,ref hand,ref ice);
+            if(plunge && land>0)
+            {
+                hand=Vector3.Lerp(hand,new Vector3(.52f,.62f,.31f),land);
+                offhand=Vector3.Lerp(offhand,new Vector3(-.52f,.68f,.31f),land);
+                ice=Quaternion.Slerp(ice.Value,Quaternion.Euler(108,84,0),land);
+                ember=Quaternion.Slerp(ember.Value,Quaternion.Euler(110,-84,0),land);
+            }
+            if(move==FrostfireFinish && player.FlameStrike)lead=second;
+            if(p>=lead.beat-lead.half && p<=lead.beat+lead.half+.04f)
+                cuttingBlade=lead.left && offhandWeapon?offhandWeapon:weapon;
+        }
+
+        void Trace(Stroke cut,float p,Quaternion rootTurn,ref Vector3 wrist,ref Quaternion? rotation)
+        {
+            float side=cut.left && offhandWeapon?-1:1;
+            float start=cut.beat-cut.half;
+            float u=cut.Sweep(p);
+            float weight=Ease(Mathf.Max(0,start-.17f),start+.045f,p)*(1-Ease(cut.beat+cut.half,.94f,p));
+            if(player.Combo is DoubleFang or FrostfireFinish && !cut.left)weight*=1-Ease(.30f,.50f,p);
+            if(player.Combo==AirWheel)weight=1-Ease(.46f,.91f,p);
+            var inverse=Quaternion.Inverse(rootTurn);
+            Vector3 axis=cut.Direction(u);
+            Vector3 grip=cut.origin+axis*(cut.Pierce?Mathf.Lerp(.04f,.84f,Ease(start,cut.beat+.01f,p)):.55f);
+            grip.x+=side*(cut.Pierce?.045f:.14f);
+            if(player.Combo==MountainBreak)
+            {
+                grip.y-=.06f;
+                grip.z+=cut.left?.035f:.14f;
+            }
+            grip.z=Mathf.Max(.14f,grip.z);
+            if(player.Combo is AirWheel or FlowingSweep or EmberDive or TwinFinish)
+                grip=cut.origin+axis*.62f;
+            wrist=Vector3.Lerp(wrist,inverse*grip,weight);
+            var blade=cut.plane*Quaternion.Euler(90,cut.Yaw(u),0);
+            // Keep the wrists upright through recovery and the handoff into the twin spin.
+            if(player.Action==FighterAction.Light && player.Combo is 0 or EmberReturn or TwinFinish)blade*=Quaternion.Euler(0,180,0);
+            rotation=Quaternion.Slerp(rotation.Value,inverse*blade,weight);
         }
     }
 }

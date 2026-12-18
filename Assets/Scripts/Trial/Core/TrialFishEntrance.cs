@@ -4,12 +4,11 @@ namespace TomorinTrial
 {
     public sealed partial class TrialGame
     {
+        bool seenEntrance;
         float fishTime=-1;
         internal bool QuayDuel=>InTown && Level==TrialLevel.BigFish;
         internal bool FishDefeated { get; private set; }
         internal float WaterY=>QuayDuel?5.899f:0;
-        internal float DepartureTime { get; private set; }=-1;
-        internal Vector3 DeparturePoint {get;private set;}
         Vector3 QuayStart=>new(0,6.18f,-177);
         Renderer[] entranceRenderers;
         const float BreachAt=1.45f,LandAt=3.15f,EntranceEnd=4.35f;
@@ -31,6 +30,7 @@ namespace TomorinTrial
 
             // Build the rig and wave pool during world loading, before the first water contact.
             Spawn(new Vector3(0,WaterY,-162),true);
+            enemies[0].PrepareStages();
             enemies[0].gameObject.SetActive(false);
         }
 
@@ -45,30 +45,19 @@ namespace TomorinTrial
             // Leave space behind the player for the camera when it returns from the close-up.
             var entry=Player.transform.position;
             if(entry.z< -169.5f)Player.Teleport(new Vector3(entry.x,WaterY+.03f,-169.5f));
-            BeginFishEntrance();
+            if(!seenEntrance){seenEntrance=true;BeginFishEntrance();}
+            else CameraRig.Snap(true);
         }
 
         void FinishQuay(TrialEnemy fish)
         {
             FishDefeated=true;GateOpen=false;Checkpoint=WorldStart;quayGate.SetActive(false);
             fish.Boss.CancelAttack();
-            DepartureTime=Time.time;DeparturePoint=fish.transform.position;
+            if(!fish.HumanPhase)fish.gameObject.SetActive(false);
+            Hud.ShowInkResult(true);
             CameraRig.Kick(.55f);
             Effects.Sound("tideImpact",fish.transform.position,.65f);
             if(!WorldSave.Write(this,0))Hud.Notify("保存失败，请重试",3);
-            StartCoroutine(DissolveFish(fish));
-        }
-
-        System.Collections.IEnumerator DissolveFish(TrialEnemy fish)
-        {
-            var p=fish.transform.position;
-            for(int i=0;i<12;i++)
-            {
-                yield return new WaitForSeconds(.12f);
-                Effects.Burst(p+Vector3.up*(1.65f-i*.12f),i%2==0?new Color(.025f,.08f,.1f):new Color(.42f,.84f,.92f),10);
-                fish.transform.position=p-Vector3.up*(i*i*.026f);
-            }
-            fish.gameObject.SetActive(false);
         }
 
         internal float ShadowProgress=>Mathf.InverseLerp(0,BreachAt-.24f,fishTime);
@@ -86,7 +75,8 @@ namespace TomorinTrial
             if(before<.24f && fishTime>=.24f)Effects.Sound("tideCharge",b,.72f);
             if(before<BreachAt && fishTime>=BreachAt || before<LandAt && fishTime>=LandAt)
             {
-                Effects.SkillImpact(b,new Color(.21f,.84f,1));
+                Effects.SkillImpact(b,new Color(.21f,.84f,1),fishTime>=LandAt);
+                if(fishTime>=LandAt)Effects.FishSplash(b);
                 CameraRig.Kick(.45f);
             }
             var view=CameraRig.View;

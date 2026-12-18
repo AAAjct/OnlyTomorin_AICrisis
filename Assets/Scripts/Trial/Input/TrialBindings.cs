@@ -32,6 +32,7 @@ namespace TomorinTrial
             new Entry("Jump","跳跃","SwordCombat/Jump","<Keyboard>/leftCtrl","<Keyboard>/rightCtrl","<Gamepad>/buttonNorth"),
             new Entry("Heal","使用回复药","SwordCombat/Heal","<Keyboard>/r",null,"<Gamepad>/dpad/up"),
             new Entry("Lock","锁定 / 解除锁定","SwordCombat/Lock","<Keyboard>/tab","<Mouse>/middleButton","<Gamepad>/rightStickPress"),
+            new Entry("QuickTurn","快速转身","SwordCombat/QuickTurn","<Keyboard>/x",null,null),
             new Entry("Pause","暂停菜单","SwordCombat/Pause","<Keyboard>/escape",null,"<Gamepad>/start"),
             new Entry("Upgrade","打开升级选项","SwordCombat/Upgrade","<Keyboard>/t",null,"<Gamepad>/dpad/down"),
             Spells[0],Spells[1]
@@ -44,9 +45,9 @@ namespace TomorinTrial
             if(fallback==null)return null;
             var saved=TrialSave.GetString(Key(entry,slot),"");
             if(saved.Length!=0)return saved;
-            if(entry==Spells[0] || entry==Spells[1])
+            if(entry.Id=="QuickTurn" || entry==Spells[0] || entry==Spells[1])
             {
-                // Older saves could already have assigned a spell's new default to another slot.
+                // Older saves could already have assigned a new default to another slot.
                 foreach(var other in Entries)
                     for(int i=0;i<other.Defaults.Length;i++)
                         if(other.Defaults[i]!=null && string.Equals(TrialSave.GetString(Key(other,i),""),fallback,StringComparison.OrdinalIgnoreCase))

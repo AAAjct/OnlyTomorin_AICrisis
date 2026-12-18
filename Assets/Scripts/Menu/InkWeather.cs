@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
 
 namespace TomorinTrial
@@ -11,7 +10,6 @@ namespace TomorinTrial
     {
         AudioSource music;
         float elapsed, windPhase;
-        Vector2 look;
         public float Fade { get; set; }
 
         const float StartTime = 0;
@@ -52,7 +50,6 @@ namespace TomorinTrial
                 music = returning.music;
                 elapsed = returning.elapsed;
                 windPhase = returning.windPhase;
-                look = returning.look;
                 returning.enabled = false;
                 Destroy(returning);
                 returning = null;
@@ -78,14 +75,6 @@ namespace TomorinTrial
             }
             float dt = Mathf.Min(Time.unscaledDeltaTime, 1f/30);
             elapsed += dt;
-            Vector2 target = Vector2.zero;
-            if (Mouse.current != null && !InkMainMenu.ReducedMotion)
-            {
-                Vector2 pointer = Mouse.current.position.ReadValue();
-                target = new Vector2(2*Mathf.Clamp01(pointer.x/Screen.width)-1, Mathf.Clamp01(pointer.y/Screen.height)-.5f);
-            }
-            look = Vector2.Lerp(look,target,1-Mathf.Exp(-dt*5));
-            Shader.SetGlobalVector("_ValleyLook",look);
             ApplySky(music.isPlaying ? music.time : (elapsed + StartTime) % 40, InkMainMenu.ReducedMotion);
             music.volume = .68f * (1-Fade);
         }
@@ -111,7 +100,6 @@ namespace TomorinTrial
 
         void OnDisable()
         {
-            Shader.SetGlobalVector("_ValleyLook", Vector4.zero);
             Shader.SetGlobalVector("_ValleyWeather", Vector4.zero);
             Shader.SetGlobalVector("_ValleySeason", Vector4.zero);
         }

@@ -21,7 +21,6 @@ Shader "Tomorin/Mist Valley"
   HLSLINCLUDE
   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
   sampler2D _Leaf,_East,_West;
-  float2 _ValleyLook;
   float _Mode,_Garden;
   float4 _ValleyWeather,_ValleySeason;
   bool IsMaple(int k){return k==8 || k==11 || k==14 || k==15;}
@@ -46,8 +45,8 @@ Shader "Tomorin/Mist Valley"
    clip(.92-st.y);
    if(k<20.5)
    {
-    // A nearer saddle overlaps the main summit, with its own silhouette and parallax.
-    float2 nearUV=float2(st.x*.88+.105,st.y*1.19+.136)+_ValleyLook*float2(.019,.009);
+    // A nearer saddle overlaps the main summit.
+    float2 nearUV=float2(st.x*.88+.105,st.y*1.19+.136);
     float4 nearRidge=tex2D(_West,nearUV);
     float4 peak=tex2D(_West,st);
     clip(max(peak.a,nearRidge.a)-.43);
@@ -79,11 +78,6 @@ Shader "Tomorin/Mist Valley"
     float fault=q.x+.48*q.y-.027*sin(17*q.y);
     slab+=.018*smoothstep(-.035,.011,fault);
     world.y+=max(0,slab)-.046*(1-smoothstep(.009,.049,slot));
-   }
-   if(k==20 || k==21)
-   {
-    float2 drift=_ValleyLook*float2(1,.47);
-    world.xy-=drift*(k==20?.41:.64);
    }
    if(k==28)
    {

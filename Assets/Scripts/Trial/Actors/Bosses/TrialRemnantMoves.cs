@@ -18,7 +18,7 @@ namespace TomorinTrial
             M("残月·空心剑域","靠近进入内圈",ChampionShape.Annulus,ChampionDefense.Approach,.72f,.62f,.75f,12,3.2f,180,87,2),
             M("却步·坠庭","看起跳，侧滚离开落点",ChampionShape.Leap,ChampionDefense.Dodge,1.04f,.4f,1.25f,2.65f,0,180,93),
             M("逆羽·游身五斩","追踪环身剑舞，弹反或退开",ChampionShape.Spiral,ChampionDefense.Deflect,.46f,.32f,.75f,5.4f,0,75,66,5),
-            M("终庭·三重寂灭","翻滚穿过扩散剑环",ChampionShape.Ring,ChampionDefense.Dodge,.78f,.64f,1.0f,19,0,180,79,3)
+            M("终庭·三重寂灭","瞬步穿过扩散剑环",ChampionShape.Ring,ChampionDefense.Dodge,.78f,.64f,1.0f,19,0,180,79,3)
         };
     }
 }

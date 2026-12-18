@@ -1,6 +1,7 @@
 {
     "name": "Tomorin.Runtime",
     "references": [
+        "BehaviorDesigner.Tasks",
         "ESave",
         "Mirror",
         "Mirror.Transports",

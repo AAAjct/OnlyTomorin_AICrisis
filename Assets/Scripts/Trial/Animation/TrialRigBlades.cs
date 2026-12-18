@@ -4,7 +4,7 @@ namespace TomorinTrial
 {
     public sealed partial class TrialRig
     {
-        Transform backSheaths,iceSocket,emberSocket,cuttingBlade,lastCut;
+        Transform backSheaths,iceSocket,emberSocket,cuttingBlade;
         Quaternion transitionEmber=Quaternion.identity;
         internal bool HasDualBlades=>offhandWeapon;
 
@@ -41,7 +41,18 @@ namespace TomorinTrial
             var socket=right?iceSocket:emberSocket;
             float side=right?1:-1;
             float s=right?sheathProgress:emberSheath;
-            if(s<=0){blade.SetPositionAndRotation(GripCenter(grip),drawn);return;}
+            if(s<=0)
+            {
+                var center=GripCenter(grip);
+                if(player && player.Action==FighterAction.Light && player.Combo==TrialPlayer.AirPierce)
+                {
+                    // Remove the small bob caused by the wrist rotating around the flipper.
+                    float level=Ease(0,.09f,player.Progress)*(1-Ease(.40f,.86f,player.Progress));
+                    center.y=Mathf.Lerp(center.y,transform.position.y+.89f,level);
+                }
+                blade.SetPositionAndRotation(center,drawn);
+                return;
+            }
             float reach=Ease(0,.49f,s)*(1-Ease(.73f,1,s));
             float lift=Ease(.45f,.72f,s);
             Vector3 raised=socket.position-socket.up*(.085f*(1-lift));
@@ -63,13 +74,18 @@ namespace TomorinTrial
         static Vector3 GripCenter(Transform grip)=>grip.position-grip.forward*.037f+grip.up*.022f;
 
         TrialEffects scenery;
-        Transform contactBlade;
-        Vector3 previousGrip,previousTip;
-        bool struckSurface,checkedFront;
+        struct BladeSweep
+        {
+            public bool sampled,struck;
+            public Vector3 grip,tip,water;
+            public float waterTime;
+        }
+        BladeSweep mainSweep,otherSweep;
+        bool checkedFront,touchedProp,contactHeld,secondThrust;
         readonly RaycastHit[] surfaceHits=new RaycastHit[12];
 
         Vector3 lastWaterPosition;
-        float stepDistance,nextBladeSpray;
+        float stepDistance;
         bool leftStep;
 
         void WaterSteps()
@@ -96,73 +112,92 @@ namespace TomorinTrial
 
         bool StrikeScenery(RaycastHit hit,Vector3 travel,bool ember)
         {
-            if(ForwardLight && hit.normal.y>.5f)return false;
+            if(hit.normal.y>.5f)return false;
             return scenery.StrikeSurface(hit,travel,ember);
         }
 
         void ContactScenery(bool changed)
         {
-            if(!scenery)scenery=GetComponentInParent<TrialEffects>();
+            if(!scenery)
+            {
+                scenery=GetComponentInParent<TrialEffects>();
+                if(scenery && cutMaterial)cutMaterial.SetTexture("_Mist",scenery.BladeMist);
+            }
             if(!scenery)return;
             WaterSteps();
-            if(changed){contactBlade=null;checkedFront=false;nextBladeSpray=0;}
+            bool heavy=player.Action==FighterAction.Heavy;
+            if(!heavy && player.Action!=FighterAction.Light)return;
+            bool staggered=player.Combo is TrialPlayer.DoubleFang or TrialPlayer.FrostfireFinish;
+            bool follow=player.Combo==TrialPlayer.DoubleFang && player.Progress>.41f || player.FlameStrike;
+            if(changed || follow!=secondThrust)
+            {
+                mainSweep=otherSweep=default;
+                checkedFront=touchedProp=contactHeld=false;
+                secondThrust=follow;
+            }
+            if(sheathProgress>.22f || player.Combo==TrialPlayer.TwinDive)return;
+            var (first,second)=Score(player.Combo,heavy);
+            var stroke=follow?second:first;
+            bool active=player.AttackActive || player.Combo==TrialPlayer.DoubleFang && player.Progress>=stroke.beat;
             var blade=cuttingBlade;
-            if(!blade && player.AttackActive && !TrialPlayer.IsBodyStrike(player.Combo))
-                blade=offhandWeapon && player.Combo is (TrialPlayer.GatheredPierce or TrialPlayer.CrossDraw or TrialPlayer.EmberReturn)?offhandWeapon:weapon;
-            if(!blade || !blade.gameObject.activeInHierarchy || sheathProgress>.22f || player.Action==FighterAction.Dodge)
-            {contactBlade=null;return;}
+            if(!blade && active)blade=stroke.left && offhandWeapon?offhandWeapon:weapon;
+            if(blade && blade.gameObject.activeInHierarchy)SweepSurface(blade,ref mainSweep);
+            if(!staggered && offhandWeapon && second.radius>0 && emberSheath<=.22f &&
+                Mathf.Abs(player.Progress-second.beat)<=second.half)
+                SweepSurface(second.left?offhandWeapon:weapon,ref otherSweep);
+            if(!active)return;
+            // Check the forward strip once, even when the target is already inside the moving grip.
+            if(!checkedFront)
+            {
+                checkedFront=true;
+                var chest=player.transform.position+Vector3.up;
+                var forward=player.transform.forward;
+                var tangent=transform.TransformDirection(stroke.Tangent);
+                var across=transform.right*(Vector3.Dot(tangent,transform.right)<0?-1:1);
+                touchedProp|=scenery.BreakMarket(chest,chest+forward*1.68f,across,blade==offhandWeapon,frontCut:true);
+                if(!mainSweep.struck && !otherSweep.struck && Physics.CapsuleCast(chest-Vector3.up*(ForwardLight?.32f:.85f),chest+Vector3.up*(ForwardLight?.45f:1.05f),
+                    .1f,forward,out var hit,1.58f,1,QueryTriggerInteraction.Ignore))
+                    mainSweep.struck=StrikeScenery(hit,tangent,blade==offhandWeapon);
+            }
+            if(!contactHeld && (touchedProp || mainSweep.struck || otherSweep.struck))
+            {
+                contactHeld=true;
+                scenery.SurfaceFeedback(player,touchedProp);
+            }
+        }
+
+        void SweepSurface(Transform blade,ref BladeSweep last)
+        {
             Vector3 grip=blade.position+blade.up*.14f,tip=blade.position+blade.up*.99f;
-            if(contactBlade!=blade)
+            if(!last.sampled)
             {
-                previousGrip=grip;previousTip=tip;
-                contactBlade=blade;struckSurface=false;
+                last.grip=grip;last.tip=last.water=tip;last.waterTime=Time.time;last.sampled=true;
             }
-            var travel=tip-previousTip;
-            if(!checkedFront && player.AttackActive && scenery.NearSurface(player.transform.position,.25f) && scenery.OverWater(player.transform.position))
+            var travel=tip-last.tip;
+            float elapsed=Time.time-last.waterTime;
+            if(elapsed>0 && (elapsed>=.045f || (tip-last.water).sqrMagnitude>.36f || (tip.y<last.water.y && scenery.NearSurface(tip,.12f))))
             {
-                var across=player.transform.right;
-                float lateral=Vector3.Dot(travel,across);
-                if(Mathf.Abs(lateral)<.01f?blade!=offhandWeapon:lateral<0)across=-across;
-                scenery.SwordWake(player.transform.position,player.transform.forward,across,player.Action==FighterAction.Heavy);
-                nextBladeSpray=Time.time+.14f;
-            }
-            else if(Time.time>=nextBladeSpray && scenery.OverWater(tip) && scenery.NearSurface(tip,.38f))
-            {
-                var sweep=Vector3.ProjectOnPlane(travel,Vector3.up);
-                if(sweep.sqrMagnitude<.001f)sweep=Vector3.Cross(Vector3.up,transform.forward)*(blade==offhandWeapon?1:-1);
-                bool heavy=player.Action==FighterAction.Heavy;
-                scenery.SurfaceSplash(tip,sweep.normalized*(heavy?5.2f:3.8f),heavy?.94f:.68f,heavy?28:18);
-                nextBladeSpray=Time.time+.066f;
+                if(scenery.NearSurface(player.transform.position,.3f) && scenery.OverWater(player.transform.position))
+                    scenery.SwordWake(last.water,tip,elapsed,player.Action==FighterAction.Heavy);
+                last.water=tip;last.waterTime=Time.time;
             }
             int steps=Mathf.Clamp(Mathf.CeilToInt(travel.magnitude/.14f),1,10);
             for(int i=1;i<=steps;i++)
             {
                 float f=i/(float)steps;
-                var from=Vector3.Lerp(previousGrip,grip,f);
-                var to=Vector3.Lerp(previousTip,tip,f);
-                scenery.BreakMarket(from,to,travel);
-                if(struckSurface)continue;
-                // At point-blank range the entire animated grip may already be behind the surface.
+                var from=Vector3.Lerp(last.grip,grip,f);
+                var to=Vector3.Lerp(last.tip,tip,f);
+                touchedProp|=scenery.BreakMarket(from,to,travel,blade==offhandWeapon);
+                if(last.struck)continue;
                 var chest=transform.position+Vector3.up;
                 if(Physics.Linecast(chest,from,out var near,1,QueryTriggerInteraction.Ignore) && StrikeScenery(near,travel,blade==offhandWeapon))
-                {struckSurface=true;continue;}
+                {last.struck=true;continue;}
                 int n=Physics.SphereCastNonAlloc(from,.055f,(to-from).normalized,surfaceHits,Vector3.Distance(from,to),1,QueryTriggerInteraction.Ignore);
                 for(int j=0;j<n;j++)
                     if(surfaceHits[j].distance>0 && StrikeScenery(surfaceHits[j],travel,blade==offhandWeapon))
-                    {struckSurface=true;break;}
+                    {last.struck=true;break;}
             }
-            if(!checkedFront && player.AttackActive)
-            {
-                checkedFront=true;
-                var chest=player.transform.position+Vector3.up;
-                var forward=player.transform.forward;
-                var across=player.transform.right*(blade==offhandWeapon?1:-1);
-                scenery.BreakMarket(chest,chest+forward*1.68f,across,frontCut:true);
-                if(!struckSurface && Physics.CapsuleCast(chest-Vector3.up*(ForwardLight?.32f:.85f),chest+Vector3.up*(ForwardLight?.45f:1.05f),
-                    .1f,forward,out var hit,1.58f,1,QueryTriggerInteraction.Ignore))
-                    struckSurface=StrikeScenery(hit,across,blade==offhandWeapon);
-            }
-            previousGrip=grip;previousTip=tip;
+            last.grip=grip;last.tip=tip;
         }
 
         static bool DualSequence(int move)=>move is 0 or 15 or 18 or 19 or TrialPlayer.CrossDraw or
@@ -242,128 +277,240 @@ namespace TomorinTrial
                 (move==TrialPlayer.RetreatDraw?-.08f:.08f)*plant);
         }
 
-        Mesh cutMesh;
+        Mesh cutMesh,spinMesh;
+        MeshFilter firstStrip,secondStrip;
         Material cutMaterial;
-        MeshRenderer cutRenderer;
-        float cutTime,cutStart,cutProgress,contactSweep;
+        MeshRenderer firstEdge,secondEdge;
+        MaterialPropertyBlock edgeProperties;
+        float contactAt=4;
+        int firstMotes,secondMotes;
+        bool secondContact;
+
+        internal static Mesh CreateCutMesh(bool spin=false)
+        {
+            var cutMesh=new Mesh{name="Swept edge"};
+            // Vertex shader bends the same strip for each hand, including the piercing wake.
+            int segments=spin?160:64;
+            int strips=spin?2:1;
+            var vertices=new Vector3[(segments+1)*2*strips];
+            var thrust=new Vector3[vertices.Length];
+            var triangles=new int[segments*6*strips];
+            for(int strip=0;strip<strips;strip++)
+            for(int i=0;i<=segments;i++)
+            {
+                float t=i/(float)segments;
+                int v=(strip*(segments+1)+i)*2,k=(strip*segments+i)*6;
+                // A fixed radial sheet and a thin upright lip share the same circular edge.
+                float face=spin?strip+1:0;
+                vertices[v]=new Vector3(t,strip==0?.71f:1,face);
+                vertices[v+1]=new Vector3(t,strip==0?-.115f:-1,face);
+                var tip=ThrustPoint(t);
+                var inward=new Vector3(-tip.x*.71f,0,-tip.z*.74f-.33f);
+                thrust[v]=tip+inward*vertices[v].y;
+                thrust[v+1]=tip+inward*vertices[v+1].y;
+                if(i==segments)continue;
+                triangles[k]=v;triangles[k+1]=v+1;triangles[k+2]=v+2;
+                triangles[k+3]=v+2;triangles[k+4]=v+1;triangles[k+5]=v+3;
+            }
+            cutMesh.vertices=vertices;
+            cutMesh.SetUVs(0,thrust);
+            cutMesh.triangles=triangles;
+            cutMesh.bounds=new Bounds(Vector3.zero,Vector3.one*8);
+            return cutMesh;
+        }
 
         void CreateCut()
         {
-            var ribbon=new GameObject("冰霜刀 · 猩红月牙");
+            var ribbon=new GameObject("Sword arc");
             ribbon.transform.SetParent(transform,false);
-            cutMesh=new Mesh{name="Blade sweep"};
-            const int CutSegments=32;
-            var cutSpokes=new Vector3[CutSegments+2];
-            var triangles=new int[CutSegments*3];
-            for(int i=0;i<=CutSegments;i++)
+            cutMesh=CreateCutMesh();
+            firstStrip=ribbon.AddComponent<MeshFilter>();
+            firstStrip.sharedMesh=cutMesh;
+            firstEdge=ribbon.AddComponent<MeshRenderer>();
+            firstEdge.sharedMaterial=cutMaterial=new Material(Resources.Load<Shader>("Trial/VFX/RelicCut"));
+            if(GetComponentInParent<TrialGame>() is TrialGame game && player==game.Player)
             {
-                float angle=(.055f+.89f*i/CutSegments)*Mathf.PI;
-                cutSpokes[i+1]=new Vector3(Mathf.Cos(angle),Mathf.Sin(angle),0)*2;
-                if(i==CutSegments)break;
-                triangles[3*i+1]=i+1;
-                triangles[3*i+2]=i+2;
+                cutMaterial.SetInt("_ZTest",(int)UnityEngine.Rendering.CompareFunction.Always);
+                cutMaterial.SetInt("_ActorMask",4);
+                cutMaterial.SetInt("_PlayerTest",(int)UnityEngine.Rendering.CompareFunction.Equal);
             }
-            cutMesh.vertices=cutSpokes;
-            cutMesh.triangles=triangles;
-            ribbon.AddComponent<MeshFilter>().sharedMesh=cutMesh;
-            cutRenderer=ribbon.AddComponent<MeshRenderer>();
-            cutRenderer.sharedMaterial=cutMaterial=new Material(Resources.Load<Shader>("Trial/VFX/RelicCut"));
-            cutRenderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
-            cutRenderer.receiveShadows=false;
-            cutRenderer.enabled=false;
+            firstEdge.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            firstEdge.receiveShadows=false;
+            firstEdge.enabled=false;
+            secondEdge=Instantiate(firstEdge,transform,false);
+            secondStrip=secondEdge.GetComponent<MeshFilter>();
+            edgeProperties=new MaterialPropertyBlock();
         }
 
-        float SweepAt(float angle)
+        internal Vector3 GuardContact(Vector3 start,Vector3 end)
         {
-            float t=.5f+(lastCut==offhandWeapon?angle:-angle)/(.89f*Mathf.PI);
-            return Mathf.Clamp01((t+.125f)/1.19f);
+            // Project both guard blades onto the incoming steel and keep the closest pair.
+            var edge=end-start;
+            var result=start;
+            float best=float.MaxValue;
+            void Test(Transform blade)
+            {
+                var axis=blade.up;
+                var normal=Vector3.ProjectOnPlane(edge,axis);
+                float t=Vector3.Dot(blade.position-start,normal)/Mathf.Max(.0001f,normal.sqrMagnitude);
+                var point=start+edge*Mathf.Clamp01(t);
+                var guard=blade.position+axis*Mathf.Clamp(Vector3.Dot(point-blade.position,axis),.14f,.99f);
+                point=start+edge*Mathf.Clamp01(Vector3.Dot(guard-start,edge)/edge.sqrMagnitude);
+                float gap=(point-guard).sqrMagnitude;
+                if(gap>=best)return;
+                best=gap;
+                result=Vector3.Lerp(point,guard,.5f);
+            }
+            Test(weapon);
+            if(offhandWeapon)Test(offhandWeapon);
+            return result;
         }
 
-        internal bool MarkBossContact(Vector3 target,ref Vector3 point)
+        internal bool MarkBladeContact(Vector3 target,ref Vector3 point,ref Vector3 axis,out bool ember)
         {
-            if(!cutRenderer || !cutRenderer.enabled || player.Action==FighterAction.Heavy && player.WeakHeavy ||
-                renderedAction!=player.Action ||
-                renderedCombo!=player.Combo || player.ActionTime<renderedTime)return false;
-            var ribbon=cutRenderer.transform;
-            var local=ribbon.InverseTransformPoint(target);
-            // Stay inside the tapered ends of the visible crescent.
-            float angle=Mathf.Clamp(Mathf.Atan2(local.x,local.y),-1.12f,1.12f);
-            var radial=new Vector3(Mathf.Sin(angle),Mathf.Cos(angle),0);
-            point=ribbon.TransformPoint(radial*1.62f);
-            cutMaterial.SetFloat("_ContactX",radial.x*1.62f);
-            // Reach the shader's leading glint before hit stop freezes the pose.
-            contactSweep=Mathf.Max(cutProgress,SweepAt(angle));
-            cutMaterial.SetFloat("_Sweep",contactSweep);
+            bool heavy=player.Action==FighterAction.Heavy;
+            var (first,second)=Score(player.Combo,heavy);
+            secondContact=player.Combo==TrialPlayer.DoubleFang && player.Progress>.41f || player.FlameStrike;
+            if(heavy && second.radius>0 && player.Combo!=TrialPlayer.FrostfireFinish)
+            {
+                var localTarget=transform.InverseTransformPoint(target);
+                Vector3 a=first.origin+first.Tip(first.Sweep(player.Progress));
+                Vector3 b=second.origin+second.Tip(second.Sweep(player.Progress));
+                secondContact=(localTarget-b).sqrMagnitude<(localTarget-a).sqrMagnitude;
+            }
+            var cut=secondContact?second:first;
+            ember=cut.left && offhandWeapon;
+            if(!cutMesh || cut.radius==0 || !heavy && player.Action!=FighterAction.Light || TrialPlayer.IsPlunge(player.Combo))return false;
+            if(player.Combo==TrialPlayer.AirPierce)
+            {
+                ember=transform.InverseTransformPoint(target).x<0;
+                contactAt=.5f;
+                axis=transform.forward;
+                point=target-axis*.16f;
+                return true;
+            }
+            Vector3 local=Quaternion.Inverse(cut.plane)*(transform.InverseTransformPoint(target)-cut.origin);
+            if(cut.span>0)
+            {
+                contactAt=Mathf.Clamp01(.5f+.5f*local.x*cut.radius/(cut.span*Mathf.Max(.22f,local.z)));
+                axis=transform.TransformDirection(cut.Tangent);
+                point=transform.TransformPoint(cut.origin+cut.Tip(contactAt)*Mathf.Clamp(local.z/cut.radius,.2f,player.ReachScale));
+                return true;
+            }
+            float angle=cut.Pierce?0:Mathf.Atan2(local.x,local.z);
+            if(heavy && TrialPlayer.GroundHeavy(player.Combo))angle=Mathf.Clamp(angle,-cut.angle*Mathf.Deg2Rad,cut.angle*Mathf.Deg2Rad);
+            else if(cut.angle<170)angle=Mathf.Clamp(angle,-.82f,.82f);
+            contactAt=cut.Pierce?.80f:.5f+angle/(2*cut.angle*Mathf.Deg2Rad);
+            var direction=cut.Direction(contactAt);
+            point=transform.TransformPoint(cut.origin+direction*Mathf.Clamp(local.magnitude,.63f,heavy?cut.radius*player.ReachScale:cut.radius));
+            axis=transform.TransformDirection(cut.Pierce?direction:cut.plane*new Vector3(Mathf.Cos(angle),0,-Mathf.Sin(angle)));
             return true;
         }
 
-        void UpdateCut(bool changed,float now)
+        // The plane is divided by normal.y so distance is measured vertically, including on ramps.
+        Vector4 cutGround;
+        Vector3 AboveSurface(Vector3 point)
         {
-            if(changed || sheathProgress>.22f)lastCut=null;
-            if(cuttingBlade && cuttingBlade.gameObject.activeInHierarchy && sheathProgress<=.22f)
+            float low=Mathf.Max(0,.32f-Vector3.Dot((Vector3)cutGround,point)-cutGround.w);
+            point.y+=low*low/(.24f+low);
+            return point;
+        }
+
+        void UpdateCut(bool changed)
+        {
+            bool heavy=player.Action==FighterAction.Heavy;
+            if(!heavy && player.Action!=FighterAction.Light || changed && !player.CombatFrozen)contactAt=4;
+            var (first,second)=heavy || player.Action==FighterAction.Light?Score(player.Combo,heavy):default;
+            if(changed)firstMotes=secondMotes=0;
+            if(first.radius>0)
             {
-                if(lastCut!=cuttingBlade)
+                var feet=transform.position;
+                cutGround=new Vector4(0,1,0,TrialPlayer.IsAerialMove(player.Combo)?10000:-feet.y);
+                if(Physics.Raycast(feet+Vector3.up*.32f,Vector3.down,out var floor,3.4f,TrialWorld.WorldCollisionMask,QueryTriggerInteraction.Ignore) && floor.normal.y>.5f)
                 {
-                    lastCut=cuttingBlade;
-                    cutStart=now;
-                    cutProgress=contactSweep=0;
-                    bool ember=lastCut==offhandWeapon;
-                    if(scenery)scenery.StirLeaves(transform,ember);
-                    float tilt=ForwardLight?player.Combo switch
-                    {
-                        0=>30,TrialPlayer.CrossDraw=>37,TrialPlayer.EmberReturn=>-34,
-                        // The right blade opens from the left on both return cuts.
-                        TrialPlayer.TwinFinish=>138,16=>180,_=>0
-                    }:player.Combo==0?26:ember?17:-17;
-                    // Anchor the arc to the swing plane, independent of wrist rotation.
-                    float height=ForwardLight?(player.Combo==TrialPlayer.LowReap?.54f:1.06f):.98f;
-                    cutRenderer.transform.localPosition=Vector3.up*height;
-                    cutRenderer.transform.localRotation=Quaternion.Euler(0,0,tilt)*Quaternion.Euler(90,0,0);
-                    cutMaterial.SetFloat("_Ember",ember?1:0);
-                    cutMaterial.SetFloat("_ContactX",4);
+                    Vector3 n=floor.normal/floor.normal.y;
+                    cutGround=new Vector4(n.x,1,n.z,-Vector3.Dot(n,floor.point));
                 }
-                cutTime=now;
+                edgeProperties.SetVector("_GroundPlane",cutGround);
             }
-            float fade=1-Ease(0,.13f,now-cutTime);
-            cutRenderer.enabled=lastCut && fade>0 && lastCut.gameObject.activeInHierarchy;
-            if(!cutRenderer.enabled){lastCut=null;return;}
-            var ribbon=cutRenderer.transform;
-            float sweep=Ease(0,.135f,now-cutStart);
+            bool spin=player.Combo==TrialPlayer.TwinFinish;
+            if(spin && !spinMesh)spinMesh=CreateCutMesh(true);
+            var strip=spin?spinMesh:cutMesh;
+            if(firstStrip.sharedMesh!=strip)firstStrip.sharedMesh=secondStrip.sharedMesh=strip;
+            DrawEdge(firstEdge,first,false,heavy,ref firstMotes);
+            DrawEdge(secondEdge,second,true,heavy,ref secondMotes);
+        }
+
+        void DrawEdge(MeshRenderer edge,Stroke cut,bool second,bool heavy,ref int emitted)
+        {
+            bool curved=player.Combo==TrialPlayer.AirPierce;
+            if(curved && second){edge.enabled=false;return;}
+            float p=player.Progress;
+            float age=(p-cut.beat-cut.half)*player.ActionDuration;
+            float fade=1-Ease(0,heavy?.18f:.119f,age);
+            if(player.Combo==TrialPlayer.TwinDive)fade=1-player.SwordLandingBlend;
+            if(player.Combo is TrialPlayer.AirPierce or TrialPlayer.AirWheel or TrialPlayer.AirCross)
+                fade*=1-Ease(.43f,.55f,p);
             if(ForwardLight)
             {
-                // Follow the tip through hit stop and hold the trail during recovery.
-                var tip=ribbon.InverseTransformPoint(lastCut.position+lastCut.up*.99f);
-                float angle=Mathf.Atan2(tip.x,tip.y);
-                sweep=cuttingBlade?Mathf.Max(cutProgress,SweepAt(angle)):cutProgress;
+                float link=TrialPlayer.GroundWindow(false,player.Combo,false);
+                fade*=1-Ease(link-(player.Combo==0?.07f:.11f),link,p);
             }
-            cutMaterial.SetFloat("_Sweep",Mathf.Max(sweep,contactSweep));
-            cutMaterial.SetFloat("_Fade",fade*(player.Action==FighterAction.Heavy?(player.WeakHeavy?0:1.6f):1));
-            if(scenery && sweep>cutProgress)
+            float sweep=cut.Pierce?Ease(cut.beat-cut.half,cut.beat+.015f,p):cut.Sweep(p);
+            bool ember=cut.left && offhandWeapon;
+            bool started=!edge.enabled;
+            edge.enabled=cut.radius>0 && sweep>0 && fade>0 && (ember?emberSheath:sheathProgress)<=.24f;
+            if(!edge.enabled)return;
+            float contact=secondContact==second?contactAt:4;
+            if(!curved && cut.span==0 && player.Combo!=TrialPlayer.TwinFinish && contact<1)sweep=Mathf.Min(1,Mathf.Max(sweep,contact+.07f));
+            if(curved)fade*=Ease(0,.18f,sweep)*(1-Ease(.35f,.46f,p));
+            edge.transform.localPosition=curved?Vector3.forward*Mathf.Lerp(-.73f,.26f,sweep):cut.origin;
+            float scale=heavy && TrialPlayer.GroundHeavy(player.Combo)?player.ReachScale:1;
+            edgeProperties.SetFloat("_CrossSpan",cut.span*scale);
+            edgeProperties.SetFloat("_EmberAccent",ember && !heavy && player.Combo is TrialPlayer.CrossDraw or TrialPlayer.EmberReturn?1:0);
+            edge.transform.localRotation=cut.plane;
+            edgeProperties.SetVector("_Arc",new Vector4(curved?-1:cut.angle*Mathf.Deg2Rad,cut.radius*scale,sweep,fade));
+            edgeProperties.SetVector("_Tint",new Vector4(ember?1:0,heavy?(player.WeakHeavy?.54f:1.16f):1,contact,p));
+            edge.SetPropertyBlock(edgeProperties);
+            if(!scenery)return;
+            if(age<=0 && (second || !secondEdge.enabled))
             {
-                float sign=lastCut==offhandWeapon?-1:1;
-                // Contact only determines the burst, never the shape or visibility of the crescent.
-                if(!struckSurface && cutProgress<.5f && sweep>=.5f &&
-                    Physics.Raycast(ribbon.position,ribbon.up,out var hit,1.68f,1,QueryTriggerInteraction.Ignore))
-                    struckSurface=StrikeScenery(hit,-sign*ribbon.right,lastCut==offhandWeapon);
-                int steps=Mathf.CeilToInt((sweep-cutProgress)*80);
-                for(int i=1;i<=steps;i++)
-                {
-                    float t=Mathf.Lerp(cutProgress,sweep,i/(float)steps);
-                    float angle=(.055f+.89f*t)*Mathf.PI;
-                    var radial=new Vector3(sign*Mathf.Cos(angle),Mathf.Sin(angle),0);
-                    var tangent=new Vector3(-sign*radial.y,sign*radial.x,0);
-                    float width=.19f*Mathf.Sin(t*Mathf.PI);
-                    scenery.BreakMarket(ribbon.TransformPoint(radial*(1.68f-width)),
-                        ribbon.TransformPoint(radial*1.68f),ribbon.TransformDirection(tangent));
-                }
+                var crest=transform.TransformPoint(curved?edge.transform.localPosition+ThrustPoint(.5f):edge.transform.localPosition+cut.Tip(sweep)*scale*(cut.Pierce?sweep:1));
+                scenery.BladeLight(player,AboveSurface(crest),ember,fade*(player.WeakHeavy?.35f:1));
             }
-            cutProgress=sweep;
+            if(started)scenery.StirLeaves(transform,ember);
+            // Space particles along distance travelled, independent of frame rate and hit stop.
+            int density=curved?44:heavy?32:24;
+            if(TrialGraphicsBudget.Performance || InkMainMenu.ReducedMotion)density/=2;
+            int end=(int)(sweep*density);
+            if(curved && emitted==0 && end>0)scenery.ThrustWake(transform);
+            for(;emitted<end;emitted++)
+            {
+                float t=(emitted+.5f)/density;
+                Vector3 radial=cut.Direction(t);
+                Vector3 tangent=cut.Pierce?radial:Vector3.Cross(cut.plane*Vector3.up,radial);
+                var edgePoint=edge.transform.localPosition+radial*(cut.radius*scale*(cut.Pierce?t:.96f));
+                if(cut.span>0)
+                {
+                    edgePoint=edge.transform.localPosition+cut.Tip(t)*scale;
+                    tangent=cut.Tangent;
+                }
+                if(curved)
+                {
+                    float across=.5f+(emitted%2==0?-.5f:.5f)*(1-t);
+                    edgePoint=edge.transform.localPosition+ThrustPoint(across);
+                    tangent=Vector3.back;
+                    ember=across<.5f;
+                }
+                scenery.BladeMote(AboveSurface(transform.TransformPoint(edgePoint)),transform.TransformDirection(tangent),ember,emitted);
+            }
         }
 
         void OnDestroy()
         {
             if(hatMesh)Destroy(hatMesh);
             if(cutMesh)Destroy(cutMesh);
+            if(spinMesh)Destroy(spinMesh);
             if(cutMaterial)Destroy(cutMaterial);
         }
     }

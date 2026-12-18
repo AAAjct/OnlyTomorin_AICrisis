@@ -52,7 +52,7 @@ namespace TomorinTrial
             _ => "肥鱼庭"
         };
         public static string Name(ChampionKind k)=>k==ChampionKind.Remnant?"凑企鹅残躯 · 断羽无赦":k==ChampionKind.FeiBi?"菲比 · 逐日拳":k==ChampionKind.NuoNuo?"糯糯 · 逐月掌":k==ChampionKind.Anon?"爱音 · 绯刃剑圣":k==ChampionKind.Taffy?"塔菲 · 潮流技师":k==ChampionKind.Penguin?"香企鹅 · 冰炉重锤":"娅娅 · 月丝执鞭者";
-        public static string Lesson(TrialLevel l)=>l==TrialLevel.Remnant?"极限挑战 · 读指令反制 · 无濒死保护 · 联机每次击杀永久强化至本轮结束":l==TrialLevel.Twins?"拉开双人站位 · 金色连击可弹反 · 一人进攻时另一人会留出间隔":l==TrialLevel.Anon?"读落脚拼冲锋 · 三次精准防御可打出失衡 · 贴地扫腿请侧闪":l==TrialLevel.Taffy?"金色脉冲可弹反 · 地面亮起时换道 · 过热时贴身":l==TrialLevel.Penguin?"绕背惩罚重砸 · 横移躲裂地 · 翻滚穿过扩散冰环":"外圈鞭扫向内闪 · 内圈震击向外退 · 直线鞭刺横移";
+        public static string Lesson(TrialLevel l)=>l==TrialLevel.Remnant?"极限挑战 · 读指令反制 · 无濒死保护 · 联机每次击杀永久强化至本轮结束":l==TrialLevel.Twins?"拉开双人站位 · 金色连击可弹反 · 一人进攻时另一人会留出间隔":l==TrialLevel.Anon?"读落脚拼冲锋 · 三次精准防御可打出失衡 · 贴地扫腿请侧闪":l==TrialLevel.Taffy?"金色脉冲可弹反 · 地面亮起时换道 · 过热时贴身":l==TrialLevel.Penguin?"绕背惩罚重砸 · 横移躲裂地 · 瞬步穿过扩散冰环":"外圈鞭扫向内闪 · 内圈震击向外退 · 直线鞭刺横移";
         public static float Health(ChampionKind k)=>k==ChampionKind.Remnant?7200:k==ChampionKind.FeiBi||k==ChampionKind.NuoNuo?1800:k==ChampionKind.Anon?3200:k==ChampionKind.Taffy?3000:k==ChampionKind.Penguin?3600:3300;
         public static Color Color(ChampionKind k)=>k==ChampionKind.Remnant?new Color(.78f,.16f,1):k==ChampionKind.FeiBi?new Color(1,.64f,.19f):k==ChampionKind.NuoNuo?new Color(.25f,.9f,1):k==ChampionKind.Anon?new Color(1,.32f,.52f):k==ChampionKind.Taffy?new Color(.3f,1,.72f):k==ChampionKind.Penguin?new Color(.4f,.7f,1):new Color(.78f,.44f,1);
         static ChampionMove M(string n,string c,ChampionShape s,ChampionDefense d,float w,float gap,float rec,float r,float min,float arc,float hit,int beats=1)=>new ChampionMove(n,c,s,d,w,gap,rec,r,min,arc,hit,beats);
@@ -96,12 +96,12 @@ namespace TomorinTrial
             new[]{
                 M("锻炉·双重锤","弹反锤头，或绕到背后",ChampionShape.Cut,ChampionDefense.Deflect,1.1f,.9f,1.3f,5.2f,0,105,48,2),
                 M("危·裂冰直落","横移离开地面长条裂痕",ChampionShape.Thrust,ChampionDefense.Sidestep,1.42f,.8f,1.5f,15,0,16,60),
-                M("危·冰海震环","看冰环接近时翻滚穿过",ChampionShape.Ring,ChampionDefense.Dodge,1.25f,1.05f,1.55f,18,0,180,46,3),
+                M("危·冰海震环","看冰环接近时瞬步穿过",ChampionShape.Ring,ChampionDefense.Dodge,1.25f,1.05f,1.55f,18,0,180,46,3),
                 M("回炉横扫","弹反 / 向后退六米",ChampionShape.Cut,ChampionDefense.Deflect,1.2f,.8f,1.2f,5.9f,0,155,47),
                 M("危·陨锤天降","引出落点，绕背惩罚落地",ChampionShape.Leap,ChampionDefense.Dodge,1.6f,1.1f,1.85f,4.5f,0,180,64),
                 M("危·空心熔爆","内圈安全，向锤主靠近",ChampionShape.Annulus,ChampionDefense.Approach,1.55f,.85f,1.6f,11,4,180,57),
                 M("碎星四连锻","四次慢快交替重锤，可弹反",ChampionShape.Cut,ChampionDefense.Deflect,1.15f,.74f,1.6f,5.4f,0,115,44,4),
-                M("终式·冰炉纪元","持续走出标记区，保留翻滚气力",ChampionShape.Mark,ChampionDefense.Dodge,1.55f,1.05f,2.0f,4.1f,0,180,55,5)},
+                M("终式·冰炉纪元","持续走出标记区，保留瞬步气力",ChampionShape.Mark,ChampionDefense.Dodge,1.55f,1.05f,2.0f,4.1f,0,180,55,5)},
             new[]{
                 M("月丝·双重鞭刺","横向移动 / 迎鞭弹反",ChampionShape.Lash,ChampionDefense.Deflect,.95f,.7f,1.0f,10,0,14,38,2),
                 M("危·满月外环","向内闪入三米安全区",ChampionShape.Annulus,ChampionDefense.Approach,1.2f,.8f,1.25f,10,3.2f,180,48),
@@ -161,7 +161,7 @@ namespace TomorinTrial
             new[]{
                 M("回月·折返银鞭","去回鞭路可见，横移或弹反鞭尖",ChampionShape.Boomerang,ChampionDefense.Deflect,1.0f,.7f,1.4f,16,0,15,44),
                 M("牵星·缠腕回拉","鞭线锁定后侧移；格挡可断牵引",ChampionShape.Tether,ChampionDefense.Deflect,.95f,.65f,1.2f,13,0,14,42),
-                M("织月·丝线封路","丝线亮起后生效；翻滚穿越或斩断",ChampionShape.SilkLine,ChampionDefense.Dodge,1.15f,.8f,1.4f,12,0,25,43,3),
+                M("织月·丝线封路","丝线亮起后生效；瞬步穿越或斩断",ChampionShape.SilkLine,ChampionDefense.Dodge,1.15f,.8f,1.4f,12,0,25,43,3),
                 M("乱舞·螺旋追鞭","鞭圈随身旋转，贴内圈或向外撤离",ChampionShape.Spiral,ChampionDefense.Deflect,.9f,.58f,1.3f,7.2f,0,55,38,5),
                 M("藏锋·借刃反鞭","轻击触发回鞭；用重击破守或骗招",ChampionShape.Counter,ChampionDefense.Deflect,1.0f,.6f,1.1f,5,0,100,44),
                 M("飞天·燕舞落鞭","飞跃横穿战场，离开落鞭圆圈",ChampionShape.Dive,ChampionDefense.Dodge,1.25f,.85f,1.45f,3.7f,0,180,51,2),

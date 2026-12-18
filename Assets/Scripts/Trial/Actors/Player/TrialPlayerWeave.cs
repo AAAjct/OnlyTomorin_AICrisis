@@ -92,11 +92,11 @@ namespace TomorinTrial
         void TrackSwordTarget(float dt)
         {
             bool attacking=Action==FighterAction.Light || Action==FighterAction.Heavy;
-            if(!attacking || SwordGuardReturning || Combo==ThunderDragon || Combo==SpiralSword || Combo==RollThrust || Combo==BlinkHorizontalSlash || Combo==MirrorPrismStrike || IsDive(Combo) || IsSakuraThrust && guardFinishPaused)return;
+            if(!attacking || Combo==DoubleFang || SwordGuardReturning || Combo==ThunderDragon || Combo==SpiralSword || Combo==RollThrust || Combo==BlinkHorizontalSlash || Combo==MirrorPrismStrike || IsDive(Combo) || IsSakuraThrust && guardFinishPaused)return;
             if(Locked)chaseTarget=LockTarget;
             if(!chaseTarget)return;
             Vector3 offset=Vector3.ProjectOnPlane(chaseTarget.transform.position-transform.position,Vector3.up);
-            if(!Locked && Vector3.Dot(transform.forward,offset.normalized)<.5f){chaseTarget=null;return;}
+            if(!Locked && Vector3.Dot(transform.forward,offset.normalized)<(AssistingFish?.05f:.5f)){chaseTarget=null;return;}
             if(offset.sqrMagnitude<.16f || Physics.Linecast(transform.position+Vector3.up,chaseTarget.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))return;
             // Follow through the contact phase, then commit to recovery; don't snap across targets.
             if(Progress<.62f)

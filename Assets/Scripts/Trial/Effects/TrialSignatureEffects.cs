@@ -13,10 +13,10 @@ namespace TomorinTrial
         }
         readonly SignatureRibbon[] signatureRibbons=new SignatureRibbon[72];
         int nextSignatureRibbon;
-        Material signatureMaterial,bossGlow;
+        Material signatureMaterial;
         Material bladeGlint;
         internal Material BladeGlintMaterial=>bladeGlint?bladeGlint:bladeGlint=new Material(Resources.Load<Shader>("Trial/VFX/SteelGlint"));
-        SignatureRibbon Ribbon(Color tint,float width,float life,int count,bool contact=false,bool boss=false)
+        SignatureRibbon Ribbon(Color tint,float width,float life,int count,bool contact=false)
         {
             int slot=nextSignatureRibbon++%signatureRibbons.Length;var r=signatureRibbons[slot];
             if(r==null)
@@ -26,11 +26,11 @@ namespace TomorinTrial
                 r.core=RibbonLine(root.transform,"Pearl core");r.halo=RibbonLine(root.transform,"Soft colored wake");
                 r.core.widthCurve=r.halo.widthCurve=new AnimationCurve(new Keyframe(0,.025f),new Keyframe(.22f,.8f),new Keyframe(.55f,1),new Keyframe(1,.025f));
             }
-            r.core.sharedMaterial=boss?bossGlow:contact?contactStroke:signatureMaterial;
-            r.halo.sharedMaterial=boss?bossGlow:signatureMaterial;
+            r.core.sharedMaterial=contact?contactStroke:signatureMaterial;
+            r.halo.sharedMaterial=signatureMaterial;
             r.core.enabled=r.halo.enabled=true;r.color=tint;r.duration=life;r.until=Time.time+life;r.width=width;
             r.core.positionCount=r.halo.positionCount=count;r.core.widthMultiplier=width*.22f;r.halo.widthMultiplier=width;
-            r.core.startColor=r.core.endColor=r.coreColor=Color.Lerp(tint,Color.white,boss?.08f:.65f);tint.a=.36f;r.halo.startColor=r.halo.endColor=tint;return r;
+            r.core.startColor=r.core.endColor=r.coreColor=Color.Lerp(tint,Color.white,.65f);tint.a=.36f;r.halo.startColor=r.halo.endColor=tint;return r;
         }
         LineRenderer RibbonLine(Transform parent,string label)
         {
@@ -39,6 +39,112 @@ namespace TomorinTrial
             line.shadowCastingMode=ShadowCastingMode.Off;line.receiveShadows=false;return line;
         }
         static void RibbonPoint(SignatureRibbon r,int i,Vector3 p){r.core.SetPosition(i,p);r.halo.SetPosition(i,p);}
+
+        sealed class QuayTrace
+        {
+            internal readonly Mesh mesh=new Mesh{name="Quay blade wake"};
+            internal readonly MeshRenderer renderer;
+            internal float until;
+            internal readonly Vector4[] path=new Vector4[24];
+            internal int count;
+
+            internal QuayTrace(TrialEffects effects)
+            {
+                var root=new GameObject(mesh.name){layer=2};
+                root.transform.SetParent(effects.transform,false);
+                root.AddComponent<MeshFilter>().sharedMesh=mesh;
+                renderer=root.AddComponent<MeshRenderer>();
+                renderer.enabled=false;
+                renderer.shadowCastingMode=ShadowCastingMode.Off;
+                renderer.receiveShadows=false;
+                renderer.sharedMaterial=new Material(Resources.Load<Shader>("Trial/VFX/QuayBlade"));
+                renderer.sharedMaterial.SetTexture("_Mist",effects.BladeMist);
+
+                // The shader bends one reusable strip and its narrow upright rim into the swing.
+                const int segments=112;
+                var vertices=new Vector3[(segments+1)*4];
+                var indices=new int[segments*12];
+                for(int face=0;face<2;face++)
+                for(int i=0;i<=segments;i++)
+                {
+                    int v=2*(face*(segments+1)+i),k=6*(face*segments+i);
+                    float t=i/(float)segments;
+                    vertices[v]=new Vector3(t,-1,face);
+                    vertices[v+1]=new Vector3(t,1,face);
+                    if(i==segments)continue;
+                    indices[k]=v;indices[k+1]=v+1;indices[k+2]=v+2;
+                    indices[k+3]=v+2;indices[k+4]=v+1;indices[k+5]=v+3;
+                }
+                mesh.vertices=vertices;
+                mesh.triangles=indices;
+                mesh.bounds=new Bounds(Vector3.zero,Vector3.one*12);
+            }
+        }
+
+        QuayTrace quayTrace;
+        MaterialPropertyBlock knifeStroke;
+        internal void KnifeTrail(Vector3 point,Vector3 line,float travel)
+        {
+            // Each knife needs its own draw even when a sword cut is active.
+            quayTrace??=new QuayTrace(this);
+            knifeStroke??=new MaterialPropertyBlock();
+            float length=Mathf.Min(travel,InkMainMenu.ReducedMotion?.42f:.92f);
+            knifeStroke.SetVector("_Arc",new Vector4(length,1,0,Time.time));
+            knifeStroke.SetVector("_Stroke",new Vector4(0,3,1,0));
+            var draw=new RenderParams(quayTrace.renderer.sharedMaterial){matProps=knifeStroke,worldBounds=new Bounds(point,Vector3.one*3)};
+            Graphics.RenderMesh(draw,quayTrace.mesh,0,Matrix4x4.TRS(point-line*.068f,Quaternion.LookRotation(line),Vector3.one));
+        }
+
+        internal void TraceQuayPoint(Vector3 tip,Vector3 direction,float extension,bool sword=false)
+        {
+            if(InkMainMenu.ReducedMotion)return;
+            quayTrace??=new QuayTrace(this);
+            var renderer=quayTrace.renderer;
+            renderer.transform.SetPositionAndRotation(tip,Quaternion.LookRotation(direction));
+            float life=sword?.14f:.10f;
+            renderer.sharedMaterial.SetVector("_Arc",new Vector4((sword?2.8f:1.7f)*extension,extension,0,Time.time));
+            renderer.sharedMaterial.SetVector("_Stroke",new Vector4(1,2,life,sword?1:0));
+            quayTrace.until=Time.time+life;
+            renderer.enabled=true;
+        }
+
+        internal void TraceQuayEdge(Vector3 from,Vector3 edge,Vector3 normal,float turn,float sweep,bool sword,bool heavy,bool thrust)
+        {
+            if(InkMainMenu.ReducedMotion)return;
+            quayTrace??=new QuayTrace(this);
+            var trace=quayTrace;
+            var path=trace.path;
+            if(sweep==0){path[0]=from;trace.count=1;}
+            // World samples stay in place under footwork. Trim by angle rather than by frame rate.
+            float angle=sweep+turn;
+            float span=thrust?106:sword?heavy?184:148:heavy?238:184;
+            // Keep the live tip, but do not pack nearly stationary samples into the ribbon.
+            if(trace.count>=2)
+            {
+                var previous=path[trace.count-2];
+                var incoming=from-(Vector3)previous;
+                var outgoing=edge-from;
+                if(Vector3.Dot(incoming.normalized,outgoing.normalized)<-.25f)
+                {
+                    path[0]=path[trace.count-1];
+                    trace.count=1;
+                }
+                else if(path[trace.count-1].w-previous.w<span/(path.Length-2))trace.count--;
+            }
+            int first=0;
+            while(first+1<trace.count && (path[first].w<angle-span || trace.count-first>=path.Length))first++;
+            if(first>0){trace.count-=first;System.Array.Copy(path,first,path,0,trace.count);}
+            path[trace.count++]=new Vector4(edge.x,edge.y,edge.z,angle);
+            float life=thrust?.10f:sword?heavy?.16f:.12f:heavy?.22f:.17f;
+            var renderer=trace.renderer;
+            renderer.transform.SetPositionAndRotation(edge,Quaternion.FromToRotation(Vector3.up,normal));
+            renderer.sharedMaterial.SetVectorArray("_Path",path);
+            renderer.sharedMaterial.SetVector("_Arc",new Vector4(trace.count-1,(angle-path[0].w)*Mathf.Deg2Rad,angle*Mathf.Deg2Rad,Time.time));
+            renderer.sharedMaterial.SetVector("_Stroke",new Vector4(sword?1:0,thrust?1:0,life,heavy?1:0));
+            trace.until=Time.time+life;
+            renderer.enabled=true;
+        }
+
         public void DodgeWake(Vector3 position,Vector3 direction,Color tint)
         {
             direction=TrialChampion.Planar(direction).normalized;if(direction.sqrMagnitude<.1f)direction=Vector3.back;
@@ -118,6 +224,7 @@ namespace TomorinTrial
         }
         void TickSignatureEffects()
         {
+            if(quayTrace!=null && quayTrace.renderer.enabled && Time.time>=quayTrace.until)quayTrace.renderer.enabled=false;
             foreach(var r in signatureRibbons)
             {
                 if(r==null || !r.core.enabled)continue;

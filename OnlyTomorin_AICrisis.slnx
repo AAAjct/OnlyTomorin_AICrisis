@@ -1,19 +1,21 @@
 ﻿<Solution>
+  <Project Path="BehaviorDesigner.Tasks.csproj" />
   <Project Path="Unity.Mirror.CodeGen.csproj" />
-  <Project Path="Tomorin.Runtime.csproj" />
   <Project Path="Edgegap.csproj" />
-  <Project Path="Mirror.Components.csproj" />
-  <Project Path="Mirror.Editor.csproj" />
-  <Project Path="kcp2k.csproj" />
-  <Project Path="ESave.csproj" />
-  <Project Path="Mirror.csproj" />
+  <Project Path="Tomorin.Runtime.csproj" />
   <Project Path="SimpleWebTransport.csproj" />
+  <Project Path="ESave.csproj" />
   <Project Path="Tomorin.Validation.csproj" />
-  <Project Path="Mirror.Authenticators.csproj" />
+  <Project Path="Mirror.csproj" />
   <Project Path="Mirror.Transports.csproj" />
-  <Project Path="EncryptionTransportEditor.csproj" />
+  <Project Path="Mirror.Components.csproj" />
   <Project Path="Assembly-CSharp-firstpass.csproj" />
+  <Project Path="Mirror.Editor.csproj" />
   <Project Path="Telepathy.csproj" />
+  <Project Path="kcp2k.csproj" />
   <Project Path="Tomorin.Editor.csproj" />
+  <Project Path="Assembly-CSharp-Editor.csproj" />
   <Project Path="Mirror.CompilerSymbols.csproj" />
+  <Project Path="Mirror.Authenticators.csproj" />
+  <Project Path="EncryptionTransportEditor.csproj" />
 </Solution>

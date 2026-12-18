@@ -112,17 +112,16 @@ namespace TomorinTrial
                 return;
             }
 
+            var strike=game.Strike(this).Ring(runSkillOrigin,SlamRadius,0,.62f);
             game.Effects.SkillImpact(runSkillOrigin,SlamTint);
-            if(!Mirror.NetworkServer.active){HitWithRunSlam(game.CombatTarget);return;}
-            foreach(var player in TrialNetworkManager.Current.Players)HitWithRunSlam(player);
+            if(!Mirror.NetworkServer.active){HitWithRunSlam(game.CombatTarget,strike);return;}
+            foreach(var player in TrialNetworkManager.Current.Players)HitWithRunSlam(player,strike);
         }
 
-        void HitWithRunSlam(TrialPlayer target)
+        void HitWithRunSlam(TrialPlayer target,TrialStrike strike)
         {
             if(!target || !target.Alive)return;
-            Vector3 delta=target.transform.position-runSkillOrigin;delta.y=0;
-            if(delta.sqrMagnitude<=SlamRadius*SlamRadius &&
-                target.OverlapsAttackHeight(runSkillOrigin.y-.1f,runSkillOrigin.y+.52f) &&
+            if(strike.Hits(target) &&
                 !Physics.Linecast(runSkillOrigin+Vector3.up*.8f,target.transform.position+Vector3.up*.8f,1,QueryTriggerInteraction.Ignore) &&
                 target.ReceiveHazardHit(this,30,34,false,runSkillOrigin-target.transform.position))
                 target.ApplyRunSlamStun(1.1f);

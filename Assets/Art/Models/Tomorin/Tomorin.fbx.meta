@@ -42,6 +42,16 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: TomorinMask_Binding
+    second: {fileID: 2100000, guid: b8431ad58b52e9241bb4e7415fc90232, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: TomorinMask_Cloth
+    second: {fileID: 2100000, guid: 2f2859087ca1f7d46b772fdc8516e70b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: TomorinMask_Emblem
     second: {fileID: 2100000, guid: d481b27dcb184cb4db4698a86c00003e, type: 2}
   - first:

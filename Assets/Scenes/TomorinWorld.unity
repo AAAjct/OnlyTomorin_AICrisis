@@ -68235,6 +68235,7 @@ GameObject:
   - component: {fileID: 2010967620}
   - component: {fileID: 2010967622}
   - component: {fileID: 2010967621}
+  - component: {fileID: 2010967623}
   m_Layer: 0
   m_Name: Fair_Stone
   m_TagString: Untagged
@@ -68313,6 +68314,28 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2010967619}
+  m_Mesh: {fileID: 9202033349942756620, guid: 6c2b5e0ab5437a54eaad4447a4dbce17, type: 2}
+--- !u!64 &2010967623
+MeshCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010967619}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 5
+  m_Convex: 0
+  m_CookingOptions: 30
   m_Mesh: {fileID: 9202033349942756620, guid: 6c2b5e0ab5437a54eaad4447a4dbce17, type: 2}
 --- !u!1 &2011051577
 GameObject:

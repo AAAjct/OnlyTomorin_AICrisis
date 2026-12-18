@@ -7,11 +7,20 @@ namespace TomorinTrial
     {
         Mesh foam,breaker;
         Material strokes,droplets;
+        internal Material CreateWaterOrb()
+        {
+            var orb=new Material(strokes);
+            orb.SetFloat("_Drop",2);
+            orb.SetFloat("_Cull", (float)CullMode.Back);
+            return orb;
+        }
+
         TrialLake lake;
         ParticleSystem spray;
-        float nextFin;
+        float nextFin,nextIdleRipple;
+        Vector3 wadeVelocity;
         readonly Vector3[] sprayOrigins=new Vector3[6];
-        readonly (Vector3 point,Vector3 direction,float force,float start)[] sweepFoam=new (Vector3,Vector3,float,float)[24];
+        readonly (Vector3 point,Vector3 direction,float force,float start,bool blade)[] sweepFoam=new (Vector3,Vector3,float,float,bool)[24];
         int nextFoam;
         Vector3 lastFin,swimVelocity;
 
@@ -38,12 +47,14 @@ namespace TomorinTrial
             var drop=new ParticleSystem.EmitParams();
             for(int i=0;i<count;i++)
             {
-                float angle=i*2.4f+Time.time;
+                float angle=Random.value*Mathf.PI*2;
                 var radial=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
                 float lift=speed*Random.Range(.32f,1.1f);
-                drop.position=at+radial*Random.Range(.025f,spread)+Vector3.up*.09f;
+                drop.position=at+radial*Random.Range(.025f,spread)+Vector3.up*.035f;
                 drop.velocity=drift+radial*(speed*Random.Range(.24f,.94f))+Vector3.up*lift;
-                drop.startLifetime=.125f*lift;drop.startSize=Random.Range(.022f,.086f)*sizeScale;
+                float size=Random.value;
+                drop.startLifetime=.124f*lift+.045f;
+                drop.startSize=Mathf.Lerp(.012f,.064f,size*size)*sizeScale;
                 spray.Emit(drop,1);
             }
         }
@@ -62,25 +73,87 @@ namespace TomorinTrial
         {
             point.y=game.WaterY;
             lake.Ripple(point,strength);
-            Spray(point,drops,1.1f+strength*4,drift,.14f);
+            Spray(point,drops,1.1f+strength*4,drift,.08f+.21f*strength);
         }
 
-        internal void SwordWake(Vector3 origin,Vector3 forward,Vector3 across,bool heavy)
+        internal void SplitTide(Vector3 from,Vector3 direction,float length)
         {
-            origin.y=game.WaterY;
-            float reach=heavy?1.85f:1.48f;
-            int drops=TrialGraphicsBudget.Performance?3:heavy?10:7;
-            for(int i=-2;i<=2;i++)
+            from.y=game.WaterY;
+            Vector3 side=Vector3.Cross(Vector3.up,direction);
+            int steps=TrialGraphicsBudget.Performance || InkMainMenu.ReducedMotion?9:18;
+            for(int i=0;i<=steps;i++)
             {
-                float t=i*.5f;
-                var point=origin+reach*(forward*(1-.32f*t*t)+across*(.68f*t));
-                if(!OverWater(point))continue;
-                var drift=forward*(1.7f-.6f*t)+across*(1.6f+t);
-                Spray(point,drops,(heavy?5.5f:4.25f)*(1-.24f*t*t),drift,.19f,1.3f);
-                if(i!=0)continue;
-                lake.Ripple(point,heavy?.94f:.68f);
-                sweepFoam[nextFoam]=(point,(forward+across*.32f).normalized,heavy?.52f:.32f,Time.time);
-                nextFoam=(nextFoam+1)%sweepFoam.Length;
+                float t=i/(float)steps;
+                var at=from+direction*(length*t);
+                float lift=5+5*Mathf.Sin(t*Mathf.PI);
+                for(int s=-1;s<=1;s+=2)Spray(at+side*(s*.16f),6,lift,side*(s*3.3f),.18f,2.7f);
+                if(i%4==0)lake.Ripple(at,1.35f);
+                if(i>0)InkCut(at+Vector3.up-direction*(length/steps),at+Vector3.up,direction);
+            }
+        }
+
+        internal void FishSplash(Vector3 point,Vector3 tail=default)
+        {
+            point.y=game.WaterY;
+            bool lash=tail!=Vector3.zero;
+            lake.Ripple(point,3.6f);
+            for(int i=0;i<8;i++)
+            {
+                var outward=lash?Vector3.Cross(Vector3.up,tail)*(i%2==0?1:-1):
+                    Quaternion.AngleAxis(i*45,Vector3.up)*Vector3.forward;
+                var edge=point+outward*(lash?1.15f:2.25f);
+                if(lash)edge-=tail*(i/2*2.25f);
+                Spray(edge,TrialGraphicsBudget.Performance?14:26,13.5f,outward*4,.95f,3.2f);
+                if(lash && i%2==0 && i>0)lake.Ripple(edge-outward*1.15f,2.65f);
+            }
+        }
+
+        internal void SwordWake(Vector3 from,Vector3 to,float elapsed,bool heavy)
+        {
+            float height=Mathf.Min(from.y,to.y)-game.WaterY;
+            if(height>.95f || Mathf.Max(from.y,to.y)<game.WaterY-.3f)return;
+            var travel=Vector3.ProjectOnPlane(to-from,Vector3.up);
+            float speed=(to-from).magnitude/elapsed;
+            float force=Mathf.InverseLerp(2,12,speed)*(heavy?1.22f:.94f);
+            if(force<.08f || travel.sqrMagnitude>9)return;
+            var point=Vector3.Lerp(from,to,Mathf.Abs(to.y-from.y)<.1f?.5f:Mathf.InverseLerp(from.y,to.y,game.WaterY));
+            if(!OverWater(point))return;
+            point.y=game.WaterY;
+            float contact=1-Mathf.SmoothStep(0,1,(height-.12f)/.83f);
+            lake.Ripple(point,force*(.24f+.72f*contact));
+            if(contact<.1f)return;
+            var direction=travel.normalized;
+            force*=contact;
+            int count=Mathf.CeilToInt(force*(TrialGraphicsBudget.Performance?18:32));
+            for(int i=0;i<count;i++)
+            {
+                var at=Vector3.Lerp(from,to,(i+Random.value)/count);
+                if(Mathf.Abs(at.y-game.WaterY)>.95f || !OverWater(at))continue;
+                at.y=game.WaterY;
+                var fan=direction*Random.Range(1.6f,4.5f)+Vector3.Cross(Vector3.up,direction)*Random.Range(-2.8f,2.8f);
+                Spray(at,1,1.6f+force*4.3f,fan*force,.09f,1.55f);
+            }
+            if(direction==Vector3.zero || force<.24f)return;
+            sweepFoam[nextFoam]=(point,direction,force,Time.time,true);
+            nextFoam=(nextFoam+1)%sweepFoam.Length;
+        }
+
+        void Wading()
+        {
+            var player=game.Player;
+            var point=player.transform.position;
+            if(!player.Alive || !OverWater(point) || !NearSurface(point,.16f))
+            {
+                wadeVelocity=Vector3.zero;
+                lake.Wader(Vector3.zero,Vector3.zero);
+                return;
+            }
+            wadeVelocity=Vector3.Lerp(wadeVelocity,player.PlanarVelocity,1-Mathf.Exp(-12*Time.deltaTime));
+            lake.Wader(point,Vector3.ClampMagnitude(wadeVelocity/7,1));
+            if(wadeVelocity.sqrMagnitude<.04f && Time.time>=nextIdleRipple)
+            {
+                lake.Ripple(point,.115f);
+                nextIdleRipple=Time.time+1.15f;
             }
         }
 
@@ -101,28 +174,24 @@ namespace TomorinTrial
             lake.Wake(point,direction*force);
             if(active)
             {
+                bool rushing=swimming && dt>0 && travel.sqrMagnitude<=4 && Vector3.Dot(travel,boss.Course)>8*dt &&
+                    boss.Skill is DeepFishSkill.TidalCharge or DeepFishSkill.RiptideRush or DeepFishSkill.WakeChase or DeepFishSkill.RushTail or DeepFishSkill.SpinFan;
+                if(rushing){radius=2.35f;lane=14;power=1;}
                 if(force>.05f && Time.time>=nextFin)
                 {
-                    bool rushing=speed>8 && boss.Skill is DeepFishSkill.TidalCharge or DeepFishSkill.RiptideRush or DeepFishSkill.WakeChase;
+                    bool spray=rushing || speed>8 && boss.Skill==DeepFishSkill.FlipTide;
                     nextFin=Time.time+Mathf.Lerp(.2f,.085f,force);
                     var side=Vector3.Cross(Vector3.up,direction);
-                    lake.Ripple(point-direction*.56f,rushing?1.15f:.24f+force*.45f);
+                    lake.Ripple(point-direction*.56f,spray?1.15f:.24f+force*.45f);
                     for(int i=-1;i<=1;i+=2)
-                        Spray(point+side*i*(rushing?1.15f:.56f),rushing?13:2+(int)(force*6),rushing?5.7f:1.3f+force*2.4f,
-                            (side*i-direction*.6f)*(rushing?4.6f:1+force*2),.23f,rushing?1.4f:1);
+                        Spray(point+side*i*(spray?1.15f:.56f)+(spray?direction*.48f:Vector3.zero),spray?13:2+(int)(force*6),spray?5.7f:1.3f+force*2.4f,
+                            (side*i-direction*.6f)*(spray?4.6f:1+force*2),spray?.64f:.23f,spray?1.4f:1);
                 }
-                if(boss.WindingUp)
+                if(boss.Pulling)
                 {
-                    power=.3f+boss.WarningProgress*.7f;
-                    switch(boss.Skill)
-                    {
-                        case DeepFishSkill.Breach:
-                            if(boss.SkillProgress>=.40f){point=boss.Landing;radius=3.8f;}
-                            break;
-                        case DeepFishSkill.BellySlam:point=boss.Landing;radius=3.25f;break;
-                        case DeepFishSkill.Undertow:radius=4;lane=-1;break;
-                        case DeepFishSkill.TidalCharge:case DeepFishSkill.RiptideRush:radius=2.35f;lane=14;break;
-                    }
+                    point=boss.PullCenter;
+                    radius=TrialBoss.UndertowRadius;lane=-.5f;
+                    power=Mathf.SmoothStep(0,1,boss.SkillProgress/.04f);
                 }
             }
             var dir=boss.Course;
@@ -131,38 +200,31 @@ namespace TomorinTrial
             float opacity=active && boss.Diving?.93f*Mathf.SmoothStep(0,1,(game.WaterY-shadow.y)/2):0;
             if(game.QuayDuel)
             {
-                float leave=Time.time-game.DepartureTime;
                 if(game.FishEntering)
                 {
                     float u=game.ShadowProgress;
                     shadow=point-course*((1-u)*6);
                     opacity=.85f*(1-Mathf.InverseLerp(.80f,1,u));
-                    radius=Mathf.Lerp(3.2f,.4f,u);
-                    power=opacity;lane=-1;
-                    if(u<1 && Time.time>=nextFin)
-                    {
-                        var wake=point-course*4;
-                        lake.Ripple(wake,.32f);Spray(wake,5,2.7f);nextFin=Time.time+.12f;
-                    }
-                }
-                else if(game.FishDefeated)
-                {
-                    course=Vector3.forward;shadow=game.DeparturePoint+course*(leave*7);
-                    opacity=game.DepartureTime<0?0:1-Mathf.InverseLerp(2,4,leave);
                 }
                 else if(boss.Skill==DeepFishSkill.Enrage)
                 {
                     radius=6;lane=-1;power=.9f;
                 }
-                else if(boss.Skill==DeepFishSkill.Capsize && boss.MoveAge>=4.4f && boss.Diving)
-                {point=boss.Landing;radius=4.8f;power=1;}
-                else if(boss.Skill==DeepFishSkill.WakeChase && boss.MoveAge<1.62f)
-                {lane=14;radius=2.35f;power=.84f;}
                 else if(boss.Skill==DeepFishSkill.TideRake && !boss.Recovering)
                 {point=boss.NextMark;radius=1.6f;power=.9f;}
             }
             lake.Shadow(shadow,course,opacity);
-            lake.Flow(point,dir,radius,power,lane);
+            float pool=0;
+            if(!fish.Alive && fish.Progress>.46f && fish.Progress<1)
+            {
+                pool=Mathf.InverseLerp(.46f,1,fish.Progress);
+                dir=fish.transform.forward;
+                point-=dir*3.16f;
+                lane=3.4f;
+                radius=1.05f+2.45f*pool;
+                power=0;
+            }
+            lake.Flow(point,dir,radius,power,lane,pool,boss);
         }
 
         void Stroke(Mesh mesh,Vector3 position,Quaternion rotation,float radius,float height,Color color)
@@ -198,7 +260,7 @@ namespace TomorinTrial
                     var point=Vector3.Lerp(origin,current[i],(float)j/steps);
                     point.y=game.WaterY;
                     if(!OverWater(point))continue;
-                    sweepFoam[nextFoam]=(point,direction,force,Time.time);
+                    sweepFoam[nextFoam]=(point,direction,force,Time.time,false);
                     nextFoam=(nextFoam+1)%sweepFoam.Length;
                     int drops=Mathf.Min(available,Mathf.CeilToInt(force*(TrialGraphicsBudget.Performance?5:9)));
                     available-=drops;
@@ -212,6 +274,16 @@ namespace TomorinTrial
         void LateUpdate()
         {
             if(!strokes || game.Level!=TrialLevel.BigFish)return;
+            Wading();
+            foreach(var crest in sweepFoam)
+            {
+                float u=(Time.time-crest.start)/(crest.blade?.48f:.72f);
+                if(crest.force<=0 || u>=1)continue;
+                float rise=4*u*(1-u)*crest.force;
+                var at=crest.point+crest.direction*(u*(crest.blade?1.65f:2.8f));
+                Stroke(breaker,at,Quaternion.LookRotation(crest.direction),crest.blade?.52f+.7f*u:1.35f+u,(crest.blade?1.08f:2.05f)*rise,
+                    crest.blade?new Color(.48f,.85f,.94f,crest.force*(1-u*u)):new Color(.22f,.56f,.61f,crest.force*(1-u*u)));
+            }
             if(game.Enemies.Count==0)
             {
                 lake.Shadow(Vector3.zero,Vector3.forward,0);
@@ -221,26 +293,12 @@ namespace TomorinTrial
             }
             var fish=game.Enemies[0];
             WaterMotion(fish);
-            foreach(var crest in sweepFoam)
-            {
-                float u=(Time.time-crest.start)/.72f;
-                if(crest.force<=0 || u>=1)continue;
-                float rise=4*u*(1-u)*crest.force;
-                var at=crest.point+crest.direction*(u*2.8f);
-                Stroke(breaker,at,Quaternion.LookRotation(crest.direction),1.35f+u,2.05f*rise,
-                    new Color(.22f,.56f,.61f,crest.force*(1-u*u)));
-            }
             if(!fish.Alive || !game.GateOpen || game.FishEntering)return;
             var boss=fish.Boss;
             float p=boss.SkillProgress;
             if(boss.Skill==DeepFishSkill.BellySlam && p>.25f && p<.54f)return;
-            bool pull=boss.Skill==DeepFishSkill.Undertow && boss.WindingUp;
-            var point=fish.transform.position;point.y=game.WaterY+.02f;
             if(boss.Skill==DeepFishSkill.Capsize && boss.Diving && boss.MoveAge>=4.4f && Time.deltaTime>0)
                 Spray(boss.Landing,4,5);
-            if(boss.Diving)return;
-            if(pull)Stroke(foam,point,Quaternion.Euler(0,-Time.time*115,0),Mathf.Lerp(6,1,boss.WarningProgress),
-                .85f,new Color(.09f,.64f,1,.88f));
         }
     }
 }

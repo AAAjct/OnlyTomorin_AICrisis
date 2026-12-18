@@ -5,44 +5,33 @@ namespace TomorinTrial
 {
     public sealed partial class TrialBoss
     {
-        static readonly float[] triple={1.04f,1.5f,2.58f};
+        static readonly float[] triple={.78f,1.26f,2.12f};
         static readonly float[] five={.94f,1.38f,2.38f,2.82f,3.94f};
-        static readonly float[] delayedTriple={1.04f,2.06f,2.52f};
+        static readonly float[] delayedTriple={.78f,1.72f,2.15f};
         static readonly float[] delayedFive={.94f,1.96f,2.4f,3.46f,3.9f};
         static readonly float[] back={1.05f};
-        float quayRecovery,ultimateReady;
+        float quayRecovery,ultimateReady,spinReady;
+        const int MaxQuayMoves=2;
+        bool undertowSweep,pullConnected;
+        internal bool SweepingAfterPull=>undertowSweep && Skill==TailSweep;
         const float halfSwing=.14f;
         internal bool TailCombo=>Skill is ReturningTide or DrunkenTide;
         DeepFishSkill TailOpening()=>Enraged && previousChoice!=DrunkenTide?DrunkenTide:ReturningTide;
         internal bool ChainAttack=>TailCombo || Skill==Backwash;
         bool QuayMove=>ChainAttack || Skill is WakeChase or Capsize;
-        internal float ParryOpening=>ChainAttack?1.35f:.65f;
+        internal float ParryOpening=>ChainAttack?.86f:.68f;
         float[] Beats=>Skill==Backwash?back:Skill==DrunkenTide?(variant==1?delayedFive:five):(variant==1?delayedTriple:triple);
         internal bool Feinting=>TailCombo && variant==1;
+        internal bool LoadedTail(int index)=>game.QuayDuel && TailCombo && index>0 && Beats[index]-Beats[index-1]>.72f;
         internal float MoveAge=>age;
+        internal float SpinTurns=>3*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.22f,.86f,SkillProgress));
         internal float TailWeight=>Mathf.SmoothStep(0,1,(duration-age)/1.1f);
         internal Vector3 NextMark=>marks[Mathf.Min(2,waves)];
         internal float QuayLeapPose=>game.QuayDuel && game.FishEntering?Mathf.Clamp01(EntryHeight/3):0;
-        internal void OpenQuay(){cooldown=1;ultimateReady=0;}
-
-        DeepFishSkill QuayOpening(float range,bool blocked)
+        internal void OpenQuay()
         {
-            if(Frenzied && Enraged && Time.time>=ultimateReady)return Capsize;
-            if(AttacksStarted==0 && range>4.1f && !blocked)return TidalCharge;
-            if(Enraged && range<4.1f && !blocked && Vector3.Dot(transform.forward,
-                (game.Player.transform.position-transform.position).normalized)<-.35f && lastOpener!=Backwash)return Backwash;
-            if(blocked)return pursuitTime>.65f && diveRest<=0?Breach:None;
-            if(range>13)return diveRest<=0 && lastOpener!=Breach?Breach:None;
-            if(range>8)return Enraged && !duel.Healing && lastOpener!=WakeChase?WakeChase:TidalCharge;
-            if(range<5 && undertowRest<=0 && (duel.HoldingGuard || duel.RepeatingParry))return Undertow;
-            if(range<4.45f)
-            {
-                return TailOpening();
-            }
-            if(Enraged && lastOpener!=TideRake && (duel.EarlyDodge || lastOpener==RiptideRush))return TideRake;
-            if(range<6.4f && lastOpener!=BellySlam)return BellySlam;
-            if(Enraged && lastOpener!=RiptideRush)return RiptideRush;
-            return lastOpener==TidalCharge && diveRest<=0?Breach:TidalCharge;
+            ResetTactics();usedFlip=false;cooldown=1.35f;ultimateReady=spinReady=0;
+            parryTime=-20;
         }
 
         // Keep the extended fluke inside the banks, including during a full turn.
@@ -64,12 +53,13 @@ namespace TomorinTrial
             {
                 case ReturningTide:case DrunkenTide:case Backwash:
                     quayRecovery=Beats[^1];duration=quayRecovery+(move==DrunkenTide?1.65f:1.35f);break;
+                case TailSpin:spinReady=Time.time+18;duration=3.2f;break;
                 case Enrage:duration=3.5f;break;
                 case WakeChase:quayRecovery=2.52f;duration=3.3f;break;
                 case Capsize:ultimateReady=Time.time+35;quayRecovery=5.4f;duration=8.2f;break;
             }
-            if(move is Capsize or Breach or BellySlam or Enrage)game.CameraRig.Pulse(8);
-            if(move is TidalCharge or RiptideRush or WakeChase)game.CameraRig.Pulse(5);
+            if(move is Capsize or Breach or BellySlam or DelayedSlam or Enrage)game.CameraRig.Pulse(8);
+            if(move is RushTail or TidalCharge or RiptideRush or WakeChase)game.CameraRig.Pulse(5);
         }
 
         // The pose and the hit both use the same beat clock, even on a slow frame.
@@ -91,6 +81,11 @@ namespace TomorinTrial
                 var beats=Beats;
                 if(TailCombo && Recovering && WaterDuel && !duelDeflected)
                     fighter.BossMove((transform.right*orbitSide-transform.forward)*1.35f,dt);
+                if(waves<beats.Length && LoadedTail(waves) && age-dt<beats[waves]-.42f && age>=beats[waves]-.42f)
+                {
+                    game.Effects.Sound("bossTail",transform.position,.74f);
+                    game.Effects.SurfaceSplash(transform.position,-transform.forward,.58f,10);
+                }
                 while(waves<beats.Length && age>=beats[waves]-halfSwing)
                 {
                     float hit=beats[waves];

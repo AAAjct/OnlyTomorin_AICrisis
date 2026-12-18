@@ -4,19 +4,24 @@ using UnityEngine;
 namespace TomorinTrial
 {
     // Uses DeepSeek's own skeleton; the controller owns movement and hit timing.
-    public sealed class TrialBossRig : MonoBehaviour
+    public sealed partial class TrialBossRig : MonoBehaviour
     {
         TrialEnemy fighter;
         TrialBoss brain;
+        TrialGame game;
+        Transform waterShape;
+        bool landed;
         Transform model,spine,chest,head,leftArm,rightArm,leftForearm,rightForearm,leftLeg,rightLeg,leftKnee,rightKnee,leftFoot,rightFoot,leftToes,rightToes;
         Transform[] joints,tails,hair;
         Quaternion[] bind;
         Vector3 origin;
         Quaternion rotation;
-        float clock;
+        float clock,swimPhase,turnBend,lastYaw;
+        static int TailSegment(int i)=>i<5?i:5+(i-5)%4;
         Quaternion[] lastPose;
         Vector3[] previousTail,currentTail;
-        bool trackingTail;
+        bool trackingTail,wasFrozen;
+        Vector3 headDive;
         float gaitDistance,locomotion,soleHeight;
         Vector3 lastPosition;
         readonly List<(SkinnedMeshRenderer skin,int pot,int angry,int blink,int mouth)> expressions=new();
@@ -24,12 +29,20 @@ namespace TomorinTrial
         MaterialPropertyBlock flash;
         readonly List<SkinnedMeshRenderer> surfaces=new();
         Vector3 impactDirection;
+        internal Vector4 SwordContact;
         bool flashing;
         public Transform[] DrivenBones => joints;
 
-        public void Initialize(TrialEnemy owner,TrialBoss controller,Transform visual)
+        public void Initialize(TrialEnemy owner,TrialBoss controller,Transform visual,TrialGame trial=null)
         {
-            fighter=owner;brain=controller;model=visual;origin=model.localPosition;rotation=model.localRotation;
+            game=trial;fighter=owner;brain=controller;model=visual;origin=model.localPosition;rotation=model.localRotation;
+            if(brain && brain.WaterDuel)
+            {
+                // Flatten the whole skin in lake space, independent of the imported skeleton axes.
+                waterShape=new GameObject("Water surface pivot").transform;
+                waterShape.SetParent(transform,false);
+                model.SetParent(waterShape,false);
+            }
             flash=new MaterialPropertyBlock();
             expressions.Clear();surfaces.Clear();
             foreach(var skin in visual.GetComponentsInChildren<SkinnedMeshRenderer>())
@@ -53,6 +66,7 @@ namespace TomorinTrial
             foreach(var t in all)
             {
                 if(t.name=="WeiBa")t.localScale*=brain && brain.WaterDuel?1.88f:1.32f;
+                if(t.name.StartsWith("WeiBa") && t.name!="WeiBa")t.localPosition*=1.14f;
                 if(t.name.StartsWith("WeiBa") && !t.name.EndsWith("_end"))tailList.Add(t);
                 if((t.name.StartsWith("ErDuo") || t.name.StartsWith("DaiMao") || t.name.StartsWith("Hou_hair")) && !t.name.EndsWith("_end"))hairList.Add(t);
             }
@@ -64,48 +78,12 @@ namespace TomorinTrial
             driven.AddRange(tails);driven.AddRange(hair);driven.RemoveAll(t=>!t);
             joints=driven.ToArray();bind=new Quaternion[joints.Length];lastPose=new Quaternion[joints.Length];
             for(int i=0;i<joints.Length;i++)bind[i]=joints[i].localRotation;
+            lastYaw=transform.eulerAngles.y;
             Pose(DeepFishSkill.None,0,0,0,false);
+            if(game && game.QuayDuel){BuildQuayDetails(all);BuildTailHull();}
         }
 
-        internal Vector3 KeepCameraOutside(Vector3 aim,Vector3 eye)
-        {
-            // Pull the boom toward the player before it can cross the head or torso.
-            void Clip(Vector3 center,float radius)
-            {
-                var ray=eye-aim;
-                var dir=ray.normalized;
-                var offset=center-aim;
-                float along=Vector3.Dot(dir,offset);
-                float chord=radius*radius-offset.sqrMagnitude+along*along;
-                if(chord<=0 || along<=0 && (eye-center).sqrMagnitude>=radius*radius)return;
-                float entry=along-Mathf.Sqrt(chord);
-                if(entry>=ray.magnitude)return;
-                if(entry>1.5f)eye=aim+dir*entry;
-                else
-                {
-                    var away=Vector3.ProjectOnPlane(aim-transform.position,Vector3.up);
-                    if(away.sqrMagnitude<.01f)away=transform.forward;
-                    eye=aim+away.normalized*4.3f+Vector3.up*2;
-                }
-            }
-            var crown=head.position+Vector3.up*1.3f;
-            Clip(crown,3.95f);
-            Clip(chest.position,3.45f);
-            // Leave room for the back hair when the flukes lift a low camera.
-            var radial=Vector3.ProjectOnPlane(eye-model.position,Vector3.up);
-            if(eye.y>model.position.y-.4f && eye.y<crown.y+3.6f && radial.sqrMagnitude<4.35f*4.35f)
-            {
-                if(radial.sqrMagnitude<.01f)radial=transform.forward;
-                eye+=radial.normalized*(4.35f-radial.magnitude);
-            }
-            foreach(var bone in tails)
-            {
-                var d=eye-bone.position;
-                float h=1.8f*1.8f-d.x*d.x-d.z*d.z;
-                if(h>0 && d.y> -1.8f)eye.y=Mathf.Max(eye.y,bone.position.y+Mathf.Sqrt(h));
-            }
-            return eye;
-        }
+        internal float FallFrame=>fighter.Alive?0:Mathf.SmoothStep(0,1,fighter.Progress/.4f)*(1-Mathf.SmoothStep(0,1,(fighter.Progress-.74f)/.25f));
 
         float previousHealth,impactAge=1,impactStrength,impactSide=1;
         internal float WaterLift {get;private set;}
@@ -115,46 +93,89 @@ namespace TomorinTrial
 
         void LateUpdate()
         {
+            if(fighter && fighter.Frozen && fighter.Alive && !game.FishEntering && wasFrozen)
+            {
+                if(fishBody && Time.deltaTime>0)UpdateTailHull();
+                return;
+            }
+            wasFrozen=fighter && fighter.Frozen;
             var displacement=Vector3.ProjectOnPlane(transform.position-lastPosition,Vector3.up);
             lastPosition=transform.position;
             if(!fighter || Time.deltaTime<=0)return;
+            if(lining)
+            {
+                if(fighter.Alive)waterShape.localScale=Vector3.one*Growth;
+                AnimateCoins();
+            }
+            if(fighter.Alive && landed)
+            {
+                landed=false;
+                waterShape.localScale=Vector3.one;
+                SetLakeFade(0);
+            }
             if(fighter.Health<previousHealth && fighter.Alive)
             {
-                impactStrength=Mathf.Lerp(.42f,1,Mathf.InverseLerp(25,72,previousHealth-fighter.Health));
+                impactStrength=Mathf.Lerp(.54f,1,Mathf.InverseLerp(25,72,previousHealth-fighter.Health));
                 impactDirection=fighter.Recoil.sqrMagnitude>.01f?fighter.Recoil.normalized:-transform.forward;
                 impactAge=0;impactSide=Vector3.Dot(impactDirection,transform.right);
             }
             else impactAge+=Time.deltaTime;
             previousHealth=fighter.Health;
-            float cue=brain.TailAttack && brain.WindingUp && fighter.Alive?Mathf.SmoothStep(0,1,(brain.WarningProgress-.24f)/.55f):0;
-            if(impactAge<.125f || cue>0 || flashing)
+            if(impactAge<.125f || flashing)
             {
-                flashing=(impactAge<.125f || cue>0) && fighter.Alive;
+                flashing=impactAge<.125f && fighter.Alive;
                 float pulse=flashing?impactStrength*(1-Mathf.SmoothStep(0,1,impactAge/.125f)):0;
-                if(InkMainMenu.ReducedMotion){pulse*=.35f;cue*=.35f;}
-                var glow=brain.Unblockable?new Color(.23f,.018f,.01f,0):new Color(.014f,.08f,.23f,0);
+                if(InkMainMenu.ReducedMotion)pulse*=.35f;
                 foreach(var skin in surfaces)
                 {
                     skin.GetPropertyBlock(flash);
-                    flash.SetFloat("_HitWhite",pulse*.32f);
-                    if(skin.name=="body")flash.SetColor("_TailLight",glow*cue);
+                    flash.SetFloat("_HitWhite",pulse*.065f);
+                    flash.SetVector("_SwordContact",SwordContact);
                     skin.SetPropertyBlock(flash);
                 }
             }
+            if(!flashing)SwordContact=default;
             if(!fighter.CombatFrozen)clock+=Time.deltaTime;
             // Observe the actor, including interpolated network movement and skill rushes.
             // Teleports must not turn into a burst of footsteps.
             float distance=displacement.magnitude<2?displacement.magnitude:0;
             locomotion=Mathf.MoveTowards(locomotion,Mathf.Clamp01(distance/Time.deltaTime/2.6f),Time.deltaTime*12);
             gaitDistance+=distance;
+            if(fishBody && !fighter.CombatFrozen)
+            {
+                float yaw=transform.eulerAngles.y;
+                float turn=Mathf.DeltaAngle(lastYaw,yaw);
+                lastYaw=yaw;
+                turnBend=Mathf.Lerp(turnBend,Mathf.Clamp(turn/Time.deltaTime/160,-1,1),1-Mathf.Exp(-6*Time.deltaTime));
+                swimPhase+=Time.deltaTime*(2.35f+1.55f*locomotion+(brain.Enraged?.8f:0));
+            }
+            var previousRotation=model.localRotation;
             for(int i=0;i<joints.Length;i++)lastPose[i]=joints[i].localRotation;
             Pose(brain.Skill,brain.SkillProgress,locomotion,clock,brain.Enraged,!fighter.Alive,fighter.Progress,fighter.Vulnerable || fighter.Flinching,gaitDistance*Mathf.PI*2/(brain.WaterDuel?3.6f:1.25f));
-            if(!fighter.Alive)return;
+            if(!fighter.Alive)
+            {
+                if(fishBody)UpdateTailHull();
+                if(brain.WaterDuel)ReturnToLake(fighter.Progress);
+                if(lining)CoverHem();
+                return;
+            }
             if(brain.WaterDuel)
             {
+                if(game.QuayDuel && brain.Skill!=DeepFishSkill.None && brain.MoveAge<.14f)
+                    model.localRotation=Quaternion.Slerp(previousRotation,model.localRotation,1-Mathf.Exp(-26*Time.deltaTime));
                 float blend=1-Mathf.Exp(-(brain.TailAttack || impactAge<.12f?48:18)*Time.deltaTime);
                 for(int i=0;i<joints.Length;i++)joints[i].localRotation=Quaternion.Slerp(lastPose[i],joints[i].localRotation,blend);
-                model.localPosition+=Vector3.up*(brain.SurfaceOffset+WaterLift-SupportHeight());
+                model.position+=Vector3.up*(brain.SurfaceOffset+WaterLift-SupportHeight());
+                // Place the skull after foot alignment and bone blending, then ease into the sweep.
+                if(brain.Skill==DeepFishSkill.Undertow)
+                {
+                    var target=brain.HeadContact;
+                    target.y=game.WaterY+1.15f*Growth;
+                    headDive=(target-head.position)*HeadSlamWeight(brain.SkillProgress);
+                }
+                else headDive=Vector3.MoveTowards(headDive,Vector3.zero,Time.deltaTime*16);
+                model.position+=headDive;
+                if(lining)QuayMotion();
             }
             if(brain.TailAttack)
             {
@@ -171,11 +192,14 @@ namespace TomorinTrial
                 (previousTail,currentTail)=(currentTail,previousTail);
             }
             trackingTail=brain.TailAttack;
+            if(fishBody)UpdateTailHull();
         }
+
+        static float HeadSlamWeight(float p)=>Mathf.SmoothStep(0,1,(p-.55f)/.065f)*(1-Mathf.SmoothStep(0,1,(p-.66f)/.24f));
 
         public void Pose(DeepFishSkill skill,float p,float movement,float time,bool enraged,bool dead=false,float death=0,bool stagger=false,float gaitPhase=-1)
         {
-            potWeight=Mathf.MoveTowards(potWeight,enraged?100:0,Time.unscaledDeltaTime*160);
+            potWeight=game && game.QuayDuel?100:Mathf.MoveTowards(potWeight,enraged?100:0,Time.unscaledDeltaTime*160);
             float blink=Mathf.Pow(Mathf.Max(0,Mathf.Sin(time*1.55f)),24)*100;
             foreach(var face in expressions)
             {
@@ -188,17 +212,19 @@ namespace TomorinTrial
             if(skill==DeepFishSkill.ReverseTail)
             {
                 skill=DeepFishSkill.TailSweep;
-                p=p<.30f?p/.30f*.36f:p<.43f?.36f+(p-.30f)/.13f*.28f:p<.50f?.64f+(p-.43f)/.07f*.36f:p<.66f?(p-.50f)/.16f*.36f:p<.80f?.36f+(p-.66f)/.14f*.28f:.64f+(p-.80f)/.20f*.36f;
+                p=p<.30f?p/.30f*.36f:p<.43f?.36f+(p-.30f)/.13f*.28f:p<.66f?.36f:p<.80f?.36f+(p-.66f)/.14f*.28f:.64f+(p-.80f)/.20f*.36f;
             }
             else if(skill==DeepFishSkill.RiptideRush){skill=DeepFishSkill.TidalCharge;p=p<.46f?p/.46f:(p-.46f)/.54f;}
             else if(skill==DeepFishSkill.DelayedSlam){skill=DeepFishSkill.BellySlam;p=p<.42f?p/.42f*.24f:p<.72f?.24f+(p-.42f):.54f+(p-.72f)/.28f*.46f;}
             else if(skill==DeepFishSkill.AbyssRain)skill=DeepFishSkill.Maelstrom;
+            if(waterShape && landed)waterShape.localScale=Vector3.one;
             for(int i=0;i<joints.Length;i++)joints[i].localRotation=bind[i];
             model.localPosition=origin;model.localRotation=rotation;
             bool swimming=brain && brain.WaterDuel && !dead;
             if(swimming)
             {
-                model.localRotation=Quaternion.Euler(5*movement,0,2*Mathf.Sin(time*3.8f)*movement)*model.localRotation;
+                float roll=fishBody?Mathf.Sin(swimPhase)*(.8f+2*movement)-turnBend*5:2*Mathf.Sin(time*3.8f)*movement;
+                model.localRotation=Quaternion.Euler(5*movement,0,roll)*model.localRotation;
             }
             bool walking=!dead && !stagger && (skill==DeepFishSkill.None || skill==DeepFishSkill.TidalCharge);
             movement=walking?Mathf.Clamp01(movement):0;
@@ -213,16 +239,17 @@ namespace TomorinTrial
             bool sweeping=skill==DeepFishSkill.TailSweep || brain && brain.ChainAttack;
             if(sweeping)
             {
-                bool rear=reverse || skill==DeepFishSkill.Backwash;
+                bool rear=skill==DeepFishSkill.Backwash;
                 float wind=Mathf.Clamp01(p/.36f);
                 float phase=Mathf.InverseLerp(.36f,.64f,p);
                 float recovery=Mathf.InverseLerp(.64f,1,p);
-                float sign=1;
-                bool first=true;
+                float sign=reverse?-1:1;
+                bool first=!reverse,loaded=false;
                 if(brain && brain.ChainAttack)
                 {
                     float beat=brain.ChainPose(out int index);
                     first=index==0;
+                    loaded=brain.LoadedTail(index);
                     sign=index%2==0?1:-1;
                     wind=Mathf.Clamp01(beat*2);
                     phase=Mathf.Clamp01(beat*2-1);
@@ -232,7 +259,7 @@ namespace TomorinTrial
                 float load=Mathf.Sin(wind*Mathf.PI);
                 float recoil=Mathf.Sin(recovery*11)*Mathf.Exp(-4*recovery);
                 // Transfer weight before the tail releases. The head turns less than the shoulders.
-                float drive=Mathf.SmoothStep(0,1,(phase+.12f*wind)/.72f);
+                float drive=Mathf.SmoothStep(0,1,phase/.72f);
                 float swing=weight*sign*(2*drive-1-.48f*recoil);
                 float hipYaw=48*swing;
                 model.localRotation=Quaternion.AngleAxis(hipYaw,Vector3.up)*model.localRotation;
@@ -257,15 +284,38 @@ namespace TomorinTrial
                     Rotate(tails[i],transform.up,yaw*weight-(i==0?hipYaw*.65f:0));
                 }
                 var reach=(tails[8].position+tails[12].position)*.5f-tails[0].position;
-                float liftTail=19*(1-Mathf.SmoothStep(0,1,phase/.3f))-2+12*recoil;
+                float liftTail=19*(first?1:0)*(1-Mathf.SmoothStep(0,1,phase/.3f))-2+12*recoil;
+                if(loaded)liftTail+=22*load;
                 if(!swimming)liftTail=Mathf.Max(3,liftTail);
                 Rotate(tails[0],Vector3.Cross(reach,transform.up).normalized,liftTail*weight);
                 float lag=sign*weight*(Mathf.Sin(Mathf.PI*phase)*-12+recoil*22);
-                Rotate(tails[5],transform.up,lag);
-                Rotate(tails[9],transform.up,lag);
+                if(!fishBody)
+                {
+                    Rotate(tails[5],transform.up,lag);
+                    Rotate(tails[9],transform.up,lag);
+                }
+                else for(int i=4;i<tails.Length;i++)
+                {
+                    float delay=(TailSegment(i)-4)*.065f;
+                    float follow=Mathf.Sin(Mathf.PI*Mathf.Clamp01((phase-delay)/(1-delay)));
+                    Rotate(tails[i],transform.up,lag*.19f-sign*weight*follow*4);
+                }
             }
-            if(skill==DeepFishSkill.TidalCharge)
-            {float thrust=Mathf.Sin(Mathf.InverseLerp(.27f,.79f,p)*Mathf.PI);lean=15+thrust*25;arms=26;tail=22;}
+            if(skill==DeepFishSkill.Undertow)
+            {
+                float brace=Mathf.SmoothStep(0,1,p/.16f)*(1-Mathf.SmoothStep(0,1,(p-.66f)/.24f));
+                float slam=HeadSlamWeight(p);
+                lean+=-18*brace+103*slam;
+                arms-=42*brace;
+                Rotate(head,transform.right,-12*brace+55*slam);
+            }
+            if(skill==DeepFishSkill.TidalCharge || skill==DeepFishSkill.RushTail)
+            {
+                float thrust=Mathf.Sin(Mathf.InverseLerp(.27f,.79f,p)*Mathf.PI);
+                float coil=fishBody && brain.WindingUp?Mathf.SmoothStep(0,1,brain.WarningProgress/.62f):0;
+                lean=Mathf.Lerp(15+thrust*25,-25,coil);arms=26+48*coil;tail=22+24*coil;
+                lift=.28f*coil;
+            }
             if(skill==DeepFishSkill.BellySlam)
             {
                 float coil=Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.2f,p))*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.2f,.3f,p)));
@@ -330,7 +380,7 @@ namespace TomorinTrial
             WaterLift=swimming?Mathf.Max(0,lift)+brain.EntryHeight:0;
             if(!dead && impactAge<.44f)
             {
-                float kick=impactStrength*Mathf.Sin(impactAge*16)*Mathf.Exp(-8*impactAge)*1.9f;
+                float kick=impactStrength*Mathf.Sin(impactAge*21)*Mathf.Exp(-10*impactAge)*2.05f;
                 float front=-Vector3.Dot(impactDirection,transform.forward);
                 float side=impactSide;
                 lean-=front*kick*16;twist+=side*18*kick;arms+=kick*12;
@@ -347,7 +397,16 @@ namespace TomorinTrial
             if(!sweeping)
                 for(int i=0;i<tails.Length;i++)
                 {
-                    int segment=i<5?i:5+(i-5)%4;
+                    int segment=TailSegment(i);
+                    if(fishBody && swimming)
+                    {
+                        if(i==0)Rotate(tails[i],transform.right,-4*movement);
+                        float phase=swimPhase-segment*.63f;
+                        float bendWave=Mathf.Sin(phase)*(3.2f+segment*.88f+locomotion*2.4f);
+                        Rotate(tails[i],transform.up,bendWave-turnBend*(6-segment*.55f)+tail/(1+segment*.22f));
+                        Rotate(tails[i],tails[i].right,Mathf.Cos(phase*.83f)*(1.1f+segment*.22f));
+                        continue;
+                    }
                     float wave=Mathf.Sin(time*(enraged?5:3.5f)-segment*.55f);
                     Rotate(tails[i],transform.up,wave*(enraged?10:7)+tail/(1+segment*.22f));
                 }
@@ -357,9 +416,45 @@ namespace TomorinTrial
             model.localPosition+=Vector3.up*lift;
             if(dead)
             {
-                float fall=Mathf.SmoothStep(0,1,death);
-                model.localRotation=rotation*Quaternion.Euler(-78*fall,0,12*fall);
-                model.localPosition+=Vector3.down*(.15f*fall);
+                bool lake=brain && brain.WaterDuel;
+                float fall=Mathf.SmoothStep(0,1,lake?death/.44f:death);
+                model.localRotation=Quaternion.Euler(-94*fall,0,0)*rotation;
+                // The imported pivot is above the feet. Transfer support from the soles to the back of the head.
+                float surface=lake?game.WaterY:transform.position.y;
+                float feet=transform.position.y+SupportHeight()-(lake?0:soleHeight);
+                // The head mesh extends 1.63 m behind its joint at the lake scale.
+                float skull=head.position.y-(lake?1.63f:1.63f/3);
+                model.position+=Vector3.up*(surface-Mathf.Lerp(feet,skull,fall*fall));
+                if(lake)
+                {
+                    float melt=Mathf.SmoothStep(0,1,(death-.48f)/.31f);
+                    waterShape.localScale=new Vector3(1+.42f*melt,1-.98f*melt,1+.08f*melt);
+                    model.position+=Vector3.up*((surface-transform.position.y)*.98f*melt-.15f*melt*melt);
+                }
+            }
+        }
+
+        void ReturnToLake(float progress)
+        {
+            if(progress<.44f)return;
+            if(!landed)
+            {
+                landed=true;
+                game.Effects.SurfaceSplash(head.position,-transform.forward,.65f,12);
+                game.Effects.Sound("bossSink",head.position);
+            }
+            SetLakeFade(Mathf.SmoothStep(0,1,(progress-.46f)/.31f));
+            if(progress>=.99f && game.QuayDuel)gameObject.SetActive(false);
+        }
+
+        void SetLakeFade(float fade)
+        {
+            foreach(var skin in surfaces)
+            {
+                skin.GetPropertyBlock(flash);
+                flash.SetFloat("_LakeFade",fade);
+                skin.SetPropertyBlock(flash);
+                skin.forceRenderingOff=fade>=1;
             }
         }
 

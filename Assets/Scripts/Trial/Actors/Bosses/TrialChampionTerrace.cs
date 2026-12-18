@@ -357,11 +357,14 @@ namespace TomorinTrial
 
         void ContactTerrace()
         {
+            var strike=game.Strike(fighter);
+            float height=Cut==TerraceCut.Sweep?.55f:1.85f;
+            if(TerraceMove.HalfWidth==0)strike.Arc(transform.position,heading,Move.range,Move.angle*.5f,0,height);
+            else strike.Box(transform.position+heading*(Move.range*.5f)+Vector3.up*(height*.5f),
+                new Vector3(2*TerraceMove.HalfWidth,height,Move.range),Quaternion.LookRotation(heading));
             foreach(var target in Targets)
             {
-                if(!target || !target.Alive || contacted.Contains(target) ||
-                    !target.OverlapsAttackHeight(transform.position.y,transform.position.y+(Cut==TerraceCut.Sweep?.55f:1.85f)) ||
-                    !TerraceContains(target.transform.position) ||
+                if(!target || !target.Alive || contacted.Contains(target) || !strike.Hits(target) ||
                     Physics.Linecast(transform.position+Vector3.up,target.transform.position+Vector3.up,1,QueryTriggerInteraction.Ignore))continue;
                 contacted.Add(target);
                 int cut=MoveIndex;

@@ -160,8 +160,9 @@ namespace TomorinTrial
             if(light && pull>0 && Time.time>=vacuumAt)
             {
                 vacuumAt=Time.time+1;
-                foreach(var enemy in game.Enemies)if(enemy.Alive && !enemy.IsBoss && enemy!=target)
-                {var delta=target.transform.position-enemy.transform.position;delta.y=0;if(delta.sqrMagnitude<36)enemy.PullForRun(delta.normalized*Mathf.Min(delta.magnitude,1.5f+.5f*pull));}
+                var vacuum=game.Strike(this).Ball(target.transform.position,6);
+                foreach(var enemy in game.Enemies)if(enemy.Alive && !enemy.IsBoss && enemy!=target && vacuum.Hits(enemy))
+                {var delta=target.transform.position-enemy.transform.position;delta.y=0;enemy.PullForRun(delta.normalized*Mathf.Min(delta.magnitude,1.5f+.5f*pull));}
                 game.Effects.Burst(target.transform.position+Vector3.up,new Color(.35f,.9f,1),24);
             }
             int wave=AffixStacks(TrialAffix.Shockwave);
@@ -170,7 +171,8 @@ namespace TomorinTrial
             if(lightning>0 && Time.time>=lightningAt)
             {
                 lightningAt=Time.time+1;int chains=0;
-                foreach(var enemy in game.Enemies)if(enemy!=target && enemy.Alive && (enemy.transform.position-target.transform.position).sqrMagnitude<49)
+                var chain=game.Strike(this).Ball(target.transform.position,7);
+                foreach(var enemy in game.Enemies)if(enemy!=target && enemy.Alive && chain.Hits(enemy))
                 {DealAffixDamage(enemy,14*lightning);game.Effects.Burst(enemy.transform.position+Vector3.up,new Color(.5f,.7f,1),10);if(++chains>=3)break;}
             }
         }
@@ -186,7 +188,8 @@ namespace TomorinTrial
         {bool previous=affixDamage;affixDamage=true;try{enemy.ReceiveHit(this,damage,0);}finally{affixDamage=previous;}}
         void RunAreaDamage(Vector3 point,float radius,float damage,TrialEnemy ignore=null)
         {
-            foreach(var enemy in game.Enemies)if(enemy!=ignore && enemy.Alive && (enemy.transform.position-point).sqrMagnitude<radius*radius)DealAffixDamage(enemy,damage);
+            var strike=game.Strike(this).Ball(point,radius);
+            foreach(var enemy in game.Enemies)if(enemy!=ignore && enemy.Alive && strike.Hits(enemy))DealAffixDamage(enemy,damage);
             game.Effects.Burst(point+Vector3.up,new Color(.45f,.8f,1),20);
         }
         void HealRun(float amount){if(Alive && amount>0)Health=Mathf.Min(MaxHealth,Health+amount);}
