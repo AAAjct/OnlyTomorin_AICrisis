@@ -128,7 +128,7 @@ namespace TomorinTrial
             if((PlayerAtEdge || Cornered) && (cut==DuelMove.Cascade && Decision==QuayMoment.Opening || cut is DuelMove.Fake or DuelMove.Cross or DuelMove.Wheel or
                 DuelMove.BackCut or DuelMove.FlankRise))return false;
             if(cut==DuelMove.Cascade && Decision==QuayMoment.Opening && (Time.time<cascadeReady || lastAxe==cut))return false;
-            if(cut==DuelMove.Knife && (QuayPhase!=3 || Time.time<knifeReady))return false;
+            if(cut==DuelMove.Knife && (QuayPhase!=3 || DecisionRange<KnifeRange || Time.time<knifeReady))return false;
             selectedCut=cut;
             return true;
         }

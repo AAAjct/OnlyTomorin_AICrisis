@@ -19,6 +19,9 @@ namespace TomorinTrial
             DuelMove.BackCut,DuelMove.FlankRise,DuelMove.Wheel,DuelMove.Cross,DuelMove.Hook,DuelMove.Kick,DuelMove.Heel};
         float disengageReady,turnReady;
         bool lastStepBack;
+        // Lead the return half of the sidestep before the relative bearing reverses.
+        internal float LockStepSide=>QuayPhase==3 && exchange==Exchange.Sidestep?
+            flank*Mathf.Cos(Mathf.PI*.86f*Mathf.Clamp01(elapsed/interval+.22f)):0;
         bool ChasingLanding=>landingReply && move==DuelMove.Drive;
         float ReleaseTime=>divingThrust?.36f:ChasingLanding?.39f:.30f;
         bool LowSword=>Health<=1500;
@@ -62,12 +65,18 @@ namespace TomorinTrial
             var player=game.CombatTarget;
             if(Time.time<disengageReady || player.Down || Cornered || PlayerAtEdge || distance>3.25f ||
                 Pursuing && !Boss.SwordRead.Charging)return false;
-            crossing=player.transform.position;
-            attackLine=Vector3.ProjectOnPlane(crossing-transform.position,Vector3.up).normalized;
             closeTime=0;
             beat=0;
             disengageReady=Time.time+Random.Range(4.8f,6.8f);
-            lastStepBack=Decide(QuayMoment.Evade,distance)==DuelMove.StepBack;
+            SwordStep(distance,Decide(QuayMoment.Evade,distance)==DuelMove.StepBack);
+            return true;
+        }
+
+        void SwordStep(float distance,bool back)
+        {
+            crossing=game.CombatTarget.transform.position;
+            attackLine=Vector3.ProjectOnPlane(crossing-transform.position,Vector3.up).normalized;
+            lastStepBack=back;
             if(lastStepBack)
             {
                 crossedAt=-1;
@@ -82,7 +91,6 @@ namespace TomorinTrial
                 Begin(FighterAction.Dodge,interval);
             }
             game.Effects.SurfaceSplash(transform.position,attackLine,.48f,9);
-            return true;
         }
 
         bool RecentOpening(DuelMove cut)=>cut==lastOpening || cut==priorOpening || cut==olderOpening;
@@ -104,7 +112,7 @@ namespace TomorinTrial
             return DuelMove.Sweep;
         }
 
-        void SwordCut(DuelMove next,int limit=0)
+        void SwordCut(DuelMove next,int limit=0,bool practice=false)
         {
             divingThrust=exchange==Exchange.Throw && next==DuelMove.Drive;
             landingReply=beat>0 && move==DuelMove.Leap && exchange is Exchange.Strike or Exchange.Bind;
@@ -115,7 +123,7 @@ namespace TomorinTrial
             if(beat==0)
             {
                 float distance=Vector3.Distance(transform.position,game.CombatTarget.transform.position);
-                if(distance<=3.7f && RecentOpening(next))next=ChangeCloseCut(distance,true);
+                if(!practice && !PunishRetreat && distance<=3.7f && RecentOpening(next))next=ChangeCloseCut(distance,true);
                 olderOpening=priorOpening;priorOpening=lastOpening;lastOpening=next;
             }
             split=next==DuelMove.Drop && LowSword && Time.time>=splitReady;
@@ -288,8 +296,8 @@ namespace TomorinTrial
                 bool pivot=exchange==Exchange.TurnBack;
                 BossFace(pivot?attackLine:dir,pivot?460:225,dt);
                 duelVelocity=Vector3.MoveTowards(duelVelocity,Vector3.zero,dt*11);
-                MoveDuel(duelVelocity*dt);
-                DuelPose.Pose(0,beat,0,false,false,dt,move,recover:true);
+                MoveFootwork(duelVelocity*dt,dt);
+                DuelPose.Pose(MoveBlend,beat,0,false,false,dt,move,recover:true);
                 if(elapsed<interval)return;
                 if(!CanContinue(player) || PlayerAtEdge || distance>3.4f ||
                     Vector3.Dot(transform.forward,dir)<.72f){OpenSword(.68f);return;}
@@ -326,7 +334,7 @@ namespace TomorinTrial
             switch(exchange)
             {
                 case Exchange.Approach:
-                    bool ready=(elapsed>=interval || Pursuing) && (!showingGuard || read.Charging);
+                    bool ready=(elapsed>=interval || Pursuing) && (!showingGuard || PunishRetreat || read.Charging);
                     speed=Mathf.Clamp((distance-(ready?2.38f:2.74f))*1.8f,-1.2f,Pursuing?8:ready?5.6f:2.25f);
                     if(PlayerAtEdge && distance<3.25f && !ready)speed=-1.25f;
                     side=flank*Mathf.SmoothStep(1.55f,.94f,elapsed/interval);
@@ -356,7 +364,7 @@ namespace TomorinTrial
                     if(move==DuelMove.Knife)
                     {
                         if(elapsed<interval)break;
-                        if(distance>3 && distance<20 && facing>.75f && CanContinue(player))StartThrow(volley+1);
+                        if(distance>=KnifeRange && distance<20 && facing>.75f && CanContinue(player))StartThrow(volley+1);
                         else OpenSword(.5f);
                     }
                     else if(crossedAt>=0 && elapsed>=.34f && elapsed-crossedAt>=.18f && distance<4 && facing>.75f && !player.Down)
@@ -411,8 +419,7 @@ namespace TomorinTrial
                 if(speed<0 && Vector3.Dot(dir,inward)>0)speed=0;
             }
             duelVelocity=Vector3.Lerp(duelVelocity,dir*speed+right*side,1-Mathf.Exp(-16*dt));
-            if(duelVelocity.sqrMagnitude>.001f)MoveDuel(duelVelocity*dt);
-            MoveBlend=Mathf.MoveTowards(MoveBlend,Mathf.Clamp01(duelVelocity.magnitude/5),dt*7);
+            MoveFootwork(duelVelocity*dt,dt);
             DuelPose.Pose(speed<-Mathf.Abs(side)?-MoveBlend:MoveBlend,beat,pose,Guarding || showingGuard,false,dt,stance,
                 recover:exchange==Exchange.Open,parry:exchange==Exchange.Parry);
         }
@@ -422,7 +429,7 @@ namespace TomorinTrial
             // Telegraph from the flank. Once the feet push off the cut cannot home.
             if(!committed)
             {
-                if(player.Down || distance>8){OpenSword(.6f);return;}
+                if(player.Down){OpenSword(.6f);return;}
                 if(elapsed<.42f)MoveDuel((transform.right*flank-dir*.5f)*(3*dt));
                 BossFace(dir,390,dt);
                 if(elapsed>=.56f)
@@ -430,7 +437,7 @@ namespace TomorinTrial
                     committed=true;
                     duelVelocity=Vector3.zero;
                     attackLine=transform.forward;
-                    swordStep=attackLine*(distance+1.65f)+transform.right*1.23f;
+                    swordStep=attackLine*(Mathf.Min(distance,8)+1.65f)+transform.right*1.23f;
                     game.Effects.Sound("bossDash",transform.position,1);
                     game.Effects.SurfaceSplash(transform.position,-attackLine,.88f,19);
                 }
@@ -543,12 +550,12 @@ namespace TomorinTrial
                 BossFace(dir,240,dt);
                 if(elapsed>=commitAt)
                 {
-                    if(thrust && distance>(divingThrust?10:returnThrust?4.65f:7.6f)){OpenSword(.6f);return;}
                     committed=true;
                     duelVelocity=Vector3.zero;
                     attackLine=transform.forward;
                     float reach=returnThrust?1.72f:move==DuelMove.Slide?1.32f:1.54f;
-                    swordStep=split?Vector3.zero:attackLine*Mathf.Clamp(distance-reach,0,divingThrust?8.5f:returnThrust?2.65f:thrust?5.7f:beat==0?3.2f:1.3f);
+                    float lead=PunishRetreat && thrust?Mathf.Clamp(Vector3.Dot(player.PlanarVelocity,attackLine)*.2f,0,1.2f):0;
+                    swordStep=split?Vector3.zero:attackLine*Mathf.Clamp(distance+lead-reach,0,divingThrust?8.5f:returnThrust?2.65f:thrust?5.7f:beat==0?3.2f:1.3f);
                     if(divingThrust)swordStep+=transform.right*(flank*.48f);
                     if(move==DuelMove.Slide && !Cornered)swordStep+=transform.right*(flank*.48f);
                     if(move==DuelMove.Rise)swordStep+=transform.right*(flank*.95f);

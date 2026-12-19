@@ -312,9 +312,7 @@ namespace TomorinTrial
             if(skill==DeepFishSkill.TidalCharge || skill==DeepFishSkill.RushTail)
             {
                 float thrust=Mathf.Sin(Mathf.InverseLerp(.27f,.79f,p)*Mathf.PI);
-                float coil=fishBody && brain.WindingUp?Mathf.SmoothStep(0,1,brain.WarningProgress/.62f):0;
-                lean=Mathf.Lerp(15+thrust*25,-25,coil);arms=26+48*coil;tail=22+24*coil;
-                lift=.28f*coil;
+                lean=15+thrust*25;arms=26;tail=22;
             }
             if(skill==DeepFishSkill.BellySlam)
             {
@@ -368,6 +366,29 @@ namespace TomorinTrial
                 Rotate(head,transform.up,-twist*.7f);
             }
             if(skill==DeepFishSkill.WakeChase)lean+=37*Mathf.SmoothStep(0,1,(brain.MoveAge-1.45f)/.23f)*(1-Mathf.SmoothStep(0,1,(brain.MoveAge-2.52f)/.6f));
+            if(fishBody && brain.WindingUp && skill is DeepFishSkill.TidalCharge or DeepFishSkill.RushTail or DeepFishSkill.WakeChase)
+            {
+                // WarningProgress restarts for the return rush. Show the push-off before
+                // the controller moves, even when the player is already touching the hull.
+                float wind=brain.WarningProgress;
+                float draw=Mathf.SmoothStep(0,1,wind/.38f);
+                float push=Mathf.SmoothStep(0,1,(wind-.68f)/.32f);
+                float brace=draw*(1-push);
+                float side=skill==DeepFishSkill.RushTail?1:brain.Skill==DeepFishSkill.RiptideRush?-.75f:0;
+                lean=Mathf.Lerp(5-32*draw,lean,push);
+                arms=Mathf.Lerp(68-85*draw,arms,push);
+                twist+=side*34*brace;
+                tail=Mathf.Lerp((40+side*14)*draw,tail,push);
+                Rotate(head,transform.right,42*brace);
+                Rotate(head,transform.up,-side*26*brace);
+                Rotate(leftForearm,transform.right,-48*brace);
+                Rotate(rightForearm,transform.right,-48*brace);
+                Rotate(leftLeg,transform.right,-44*brace);
+                Rotate(rightLeg,transform.right,-29*brace);
+                Rotate(leftKnee,transform.right,76*brace);
+                Rotate(rightKnee,transform.right,65*brace);
+                Rotate(tails[0],transform.right,(32+side*5)*brace);
+            }
             if(skill==DeepFishSkill.Capsize)
             {
                 float jump=Mathf.InverseLerp(4.4f,5.4f,brain.MoveAge);
@@ -394,6 +415,16 @@ namespace TomorinTrial
             Rotate(leftForearm,transform.right,-22);Rotate(rightForearm,transform.right,-22);
             Rotate(spine,transform.right,lean*.65f);Rotate(chest,transform.right,lean*.35f);
             Rotate(chest,transform.up,twist);Rotate(head,transform.right,-lean*.4f);
+            if(fishBody && skill is DeepFishSkill.TidalCharge or DeepFishSkill.RushTail or DeepFishSkill.WakeChase)
+            {
+                // Complete the tuck before push-off, keep the basin forward through contact.
+                float end=skill==DeepFishSkill.WakeChase?2.52f:skill==DeepFishSkill.RushTail?.56f:
+                    brain.Skill==DeepFishSkill.RiptideRush?(brain.SkillProgress<.46f?.42f:.89f):.69f;
+                float phase=skill==DeepFishSkill.WakeChase?brain.MoveAge:brain.SkillProgress;
+                float release=skill==DeepFishSkill.WakeChase?.36f:brain.Skill==DeepFishSkill.RiptideRush?.04f:.13f;
+                float tuck=Mathf.SmoothStep(0,1,(brain.WarningProgress-.56f)/.38f)*(1-Mathf.SmoothStep(0,1,(phase-end)/release));
+                Rotate(head,transform.right,(70-lean*.6f-5*locomotion)*tuck);
+            }
             if(!sweeping)
                 for(int i=0;i<tails.Length;i++)
                 {

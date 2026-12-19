@@ -422,11 +422,19 @@ namespace TomorinTrial
             bool canTurn=Action==FighterAction.Free && !guardRequested && !AutoSwordThrowGuard &&
                 !Jumping && !Climbing && !AttackQueued(false) && !AttackQueued(true);
             if(!Locked || !canTurn || quickTurnMove.HasValue && (input.Move-quickTurnMove.Value).sqrMagnitude>.04f)quickTurnMove=null;
-            if(canTurn && input.QuickTurn)
+            if(!canTurn)turnRemaining=0;
+            if(canTurn && input.QuickTurn && turnRemaining<=0)
             {
-                transform.Rotate(0,180,0);
+                turnRemaining=QuickTurnDuration;
                 if(Locked)quickTurnMove=input.Move;
-                else if(this==game.Player && !input.NetworkDirected)game.CameraRig.QuickTurn();
+            }
+            if(turnRemaining>0)
+            {
+                float before=turnRemaining;
+                turnRemaining=Mathf.Max(0,before-dt);
+                float step=Mathf.SmoothStep(0,180,before/QuickTurnDuration)-Mathf.SmoothStep(0,180,turnRemaining/QuickTurnDuration);
+                transform.Rotate(0,step,0);
+                if(!Locked && this==game.Player)game.CameraRig.QuickTurn(step);
             }
             else if(Action==FighterAction.Free && Locked && !quickTurnMove.HasValue)
             {
@@ -674,7 +682,7 @@ namespace TomorinTrial
             var desired=direction*(speed*RunMovementScale)*(1+.06f*AffixStacks(TrialAffix.Haste));
             float acceleration=direction.sqrMagnitude<.01f?72:Vector3.Dot(PlanarVelocity,direction)<0?132:82;
             PlanarVelocity=Vector3.MoveTowards(PlanarVelocity,desired,acceleration*dt);
-            if(!Locked && !input.QuickTurn && !(TerraceRules && Guarding))TurnForLocomotion(direction,Guarding?1800:1980,dt);
+            if(!Locked && turnRemaining<=0 && !(TerraceRules && Guarding))TurnForLocomotion(direction,Guarding?1800:1980,dt);
             else if(Locked && drinking)TurnForLocomotion(LockTarget.transform.position-transform.position,960,dt);
             var before=transform.position;
             Move(PlanarVelocity,dt);
@@ -908,6 +916,8 @@ namespace TomorinTrial
         }
 
         Vector2? quickTurnMove;
+        const float QuickTurnDuration=.23f;
+        float turnRemaining;
         const float BossLockRange=32f,BossLockReleaseRange=40f;
 
         internal void UpdateLock(bool toggle)
@@ -931,9 +941,17 @@ namespace TomorinTrial
             var target=Locked?null:game.NearestOpponent(this,18,game.QuayDuel?float.PositiveInfinity:BossLockRange);
             Target=target as TrialEnemy;
             DuelTarget=target as TrialPlayer;
-            quickTurnMove=null;
+            quickTurnMove=null;turnRemaining=0;
             if(target && (Action==FighterAction.Free || Action==FighterAction.Heal || Action==FighterAction.Charge))
                 Turn(target.transform.position-transform.position,360,1);
+        }
+
+        internal bool TryIntercept()
+        {
+            if(Action!=FighterAction.Heavy || WeakHeavy || Combo!=15 || Progress is <.08f or >.30f ||
+                Time.time<nextReversalAt || !Spend(12))return false;
+            nextReversalAt=Time.time+2;
+            return true;
         }
 
         public override bool ReceiveHit(TrialFighter attacker,float damage,float postureDamage,bool unblockable=false)
@@ -965,10 +983,9 @@ namespace TomorinTrial
             bool frontal=Vector3.Angle(transform.forward,planarSource)<100;
             bool deflectable=!receivingHazard && attacker is TrialEnemy bossSource && (bossSource.Boss && bossSource.Boss.CanBeDeflected || bossSource.Champion && bossSource.Champion.CanDeflect);
             // A committed light-to-heavy cut can intercept a readable frontal strike.
-            if(Action==FighterAction.Heavy && !WeakHeavy && Combo==15 && Progress>=.08f && Progress<=.30f && frontal &&
-               !receivingHazard && attacker is TrialEnemy intercepted && (!unblockable || deflectable) && Time.time>=nextReversalAt && Spend(12))
+            if(frontal && !receivingHazard && attacker is TrialEnemy intercepted && (!unblockable || deflectable) && TryIntercept())
             {
-                nextReversalAt=Time.time+2;SuccessfulParries++;intercepted.Parried(this);
+                SuccessfulParries++;intercepted.Parried(this);
                 AwardSpellEnergy(ClashEnergy);
                 HoldCombat(.09f);intercepted.HoldCombat(.12f);RestoreCombatStamina(ParryStamina);
                 EmitCombat(TrialCombatCue.CutThrough,transform.position+Vector3.up);return false;
@@ -1062,6 +1079,8 @@ namespace TomorinTrial
                     return false;
                 }
                 float guardCost=MaxStamina*.06f+Mathf.Clamp(damage*.42f,10,24);
+                if(game.QuayDuel && !receivingHazard && attacker is TrialEnemy {HumanPhase:true} duelist &&
+                    duelist.Boss.SwordRead.HoldingGuard)guardCost+=postureDamage;
                 if(!heavyGuard && Stamina>=guardCost)
                 {
                     if(game.QuayDuel)fishBraceUntil=Time.time+.22f;
@@ -1192,6 +1211,7 @@ namespace TomorinTrial
 
         public void Restore(Vector3 checkpoint)
         {
+            quickTurnMove=null;turnRemaining=0;
             passingFish=false;fishBraceUntil=0;quayTapAt=-10;quayWindow=.2f;
             runFrostRemaining=0;runSlamStunned=false;
             ResetSpells(!Alive);

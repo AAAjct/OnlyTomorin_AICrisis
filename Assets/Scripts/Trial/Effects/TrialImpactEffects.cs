@@ -82,6 +82,8 @@ namespace TomorinTrial
             }
         }
 
+        internal float MeleeEffectScale=>1-.56f*game.CameraRig.DuelCloseUp;
+
         internal void QuayClash(Vector3 point,Vector3 side,bool perfect,bool playerGuard=false)
         {
             if(!clashSparks)
@@ -108,16 +110,18 @@ namespace TomorinTrial
             bool block=game.QuayDuel && !perfect;
             float energy=playerGuard?(perfect?1:.72f):perfect?.76f:block?.66f:.47f;
             float radius=playerGuard?(perfect?1.37f:1.02f):perfect?1.45f:block?1.08f:.74f;
+            radius*=1-.26f*game.CameraRig.DuelCloseUp;
             StartCoroutine(GuardWave(point,normal,radius,perfect,playerGuard));
             if(!InkMainMenu.ReducedMotion && !TrialGraphicsBudget.Performance)
             {
                 contactLight.transform.position=point-normal*.21f;
                 contactLight.color=new Color(1,.44f,.115f);
-                lightPeak=contactLight.intensity=energy*(playerGuard?7:5);
+                lightPeak=contactLight.intensity=energy*(playerGuard?7:5)*MeleeEffectScale;
                 lightUntil=Time.unscaledTime+.125f;
             }
             // A tight, fast spray crosses the blade. Heavier orange flecks arc down afterwards.
             int count=playerGuard?(perfect?180:128):perfect?29:block?38:13;
+            count=Mathf.RoundToInt(count*MeleeEffectScale);
             if(TrialGraphicsBudget.Performance || InkMainMenu.ReducedMotion)count/=2;
             float phase=Time.unscaledTime*37;
             for(int i=0;i<count;i++)
@@ -242,7 +246,7 @@ namespace TomorinTrial
             else if(game.Level==TrialLevel.BigFish)Burst(point,new Color(.78f,1,.88f),heavy?15:7);
             else Burst(point,kill?new Color(1,.4f,.12f):new Color(1,.85f,.6f),kill?32:heavy?12:6);
             if(secondary && !sword)return;
-            if(!secondary)PressureBurst(point,hit.forward,size*.77f);
+            if(!secondary)PressureBurst(point,hit.forward,size*.77f*MeleeEffectScale);
             for(int j=0;!sword && j<2;j++)
             {
                 Vector3 ray=j==0?axis:Vector3.Cross(axis,hit.forward)+Vector3.up*.28f;
@@ -251,6 +255,7 @@ namespace TomorinTrial
             }
             int count=sword?(secondary?10:finish?56:heavy?46:36):finish?34:heavy?23:14;
             if(TrialGraphicsBudget.Performance)count=sword?count/2:7;
+            count=Mathf.RoundToInt(count*MeleeEffectScale);
             if(bossHit && !secondary && OverWater(point))
                 SurfaceSplash(point,side*(left?2:-2)-hit.forward*.7f,heavy?.82f:.46f,heavy?22:12);
             for(int i=0;i<count;i++)
@@ -283,7 +288,7 @@ namespace TomorinTrial
             {
                 contactLight.transform.position=point-hit.forward*.42f;
                 contactLight.color=sword?blade:new Color(1,.54f,.23f);
-                lightPeak=size*(sword?2.1f:4.2f);contactLight.intensity=lightPeak;lightUntil=Time.unscaledTime+.15f;
+                lightPeak=size*(sword?2.1f:4.2f)*MeleeEffectScale;contactLight.intensity=lightPeak;lightUntil=Time.unscaledTime+.15f;
             }
         }
 
@@ -405,7 +410,7 @@ namespace TomorinTrial
             for(float age=0;age<life;age+=Time.unscaledDeltaTime)
             {
                 var facing=playerGuard?game.CameraRig.View.transform.rotation:Quaternion.LookRotation(normal);
-                props.SetVector("_Pulse",new Vector4(age/life,perfect?1:0,InkMainMenu.ReducedMotion?.55f:1,playerGuard?1:0));
+                props.SetVector("_Pulse",new Vector4(age/life,perfect?1:0,(InkMainMenu.ReducedMotion?.55f:1)*MeleeEffectScale,playerGuard?1:0));
                 Graphics.RenderMesh(draw,mesh,0,Matrix4x4.TRS(point,facing,scale));
                 yield return null;
             }
@@ -619,7 +624,8 @@ namespace TomorinTrial
                 StopRumble();
             if(quayMusic!=null)
             {
-                int phase=game.GateOpen && game.Player.Alive && game.Enemies[0].Alive?game.Enemies[0].QuayPhase:0;
+                var boss=game.Enemies.Count>0?game.Enemies[0]:null;
+                int phase=game.GateOpen && game.Player.Alive && boss && boss.isActiveAndEnabled && boss.Alive?boss.QuayPhase:0;
                 float dt=Time.unscaledDeltaTime;
                 courtMusic.volume=Mathf.MoveTowards(courtMusic.volume,phase==0?.13f:0,dt*.22f);
                 for(int i=0;i<quayMusic.Length;i++)

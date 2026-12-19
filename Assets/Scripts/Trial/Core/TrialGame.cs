@@ -124,8 +124,11 @@ namespace TomorinTrial
                 RestoreWorld(WorldSave.Pending);
                 WorldSave.Pending = null;
             }
-            else if(QuayDuel && InkMainMenu.AutoStartTrial && !WorldSave.Write(this,0))
-                Hud.Notify("保存失败，请重试",3);
+            else if(QuayDuel && InkMainMenu.AutoStartTrial)
+            {
+                if(!WorldSave.Write(this,0))Hud.Notify("保存失败，请重试",3);
+                Hud.ShowOpeningLine();
+            }
             if(Level!=TrialLevel.BigFish)StartCoroutine(ReleaseUnusedLevelAssets());
             else if(!InTown)deepSeekModel=null;
             if(curtain)
@@ -295,6 +298,8 @@ namespace TomorinTrial
         {
             if(!Ready)return;
             Input.Read();Effects.TickTime();
+            if(Mode==TrialMode.Paused && !TrialSettingsPanel.InputBlocked && Gamepad.current?.buttonEast.wasPressedThisFrame==true)
+            {Resume();Input.SuppressCombat();return;}
             if(FishEntering && Mode==TrialMode.Playing)
             {
                 if(Input.ConsumeEntranceSkip())EndFishEntrance();
@@ -481,7 +486,7 @@ namespace TomorinTrial
             }
             return found;
         }
-        internal void SetCursor(bool captured){Cursor.lockState=captured?CursorLockMode.Locked:CursorLockMode.None;Cursor.visible=!captured;}
+        internal void SetCursor(bool captured){Cursor.lockState=captured && !Application.isMobilePlatform?CursorLockMode.Locked:CursorLockMode.None;Cursor.visible=!captured;}
         void OnDestroy()
         {Ready=false;if(Run!=null)Run.Dispose();if(World!=null)World.Dispose();Time.timeScale=1;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;Application.runInBackground=previousBackground;}
     }

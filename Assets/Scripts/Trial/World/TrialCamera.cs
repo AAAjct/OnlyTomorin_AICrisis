@@ -26,6 +26,12 @@ namespace TomorinTrial
         Camera view;
         float currentDistance=IdleDistance;
         float freeZoom,lockZoom;
+        float knifePullback;
+        readonly System.Collections.Generic.List<Vector3> knifePoints=new(9);
+        internal void FrameKnife(Vector3 point)
+        {
+            if(!Frozen)knifePoints.Add(point);
+        }
         internal void Zoom(float scroll)
         {
             if(scroll==0)return;
@@ -64,7 +70,8 @@ namespace TomorinTrial
             ?Quaternion.Euler(0,orbitYaw,0)*Vector3.forward:transform.forward;
         Vector3 fishOffset;
         float overhead,overheadVelocity;
-        float shoulderOffset,lockLift,downBlend;
+        float shoulderOffset,lockLift,downBlend,duelOrbit,duelVelocity,stepLead,shoulderAngle;
+        internal float DuelCloseUp {get;private set;}
         void OnEnable()
         {
             RenderPipelineManager.beginCameraRendering+=SetReveal;
@@ -210,11 +217,10 @@ namespace TomorinTrial
             if(!player.Locked || InspectFrame==Time.frameCount || Time.unscaledTime<airLookUntil)
             {yaw+=input.x;pitch=Mathf.Clamp(pitch-input.y,-12,60);}
         }
-        internal void QuickTurn()
+        internal void QuickTurn(float step)
         {
-            yaw+=180;
-            orbitYaw+=180;
-            transform.Rotate(0,180,0,Space.World);
+            yaw+=step;
+            orbitYaw+=step;
         }
 
         public void Snap(bool resetPitch=false)
@@ -225,8 +231,9 @@ namespace TomorinTrial
             yaw=player.transform.eulerAngles.y;
             distanceVelocity=heightVelocity=fovVelocity=0;
             moveBlend=sprintBlend=moveVelocity=sprintVelocity=0;
-            orbitYaw=yaw;orbitPitch=pitch;airTilt=airPullback=exchangeBlend=0;airLookUntil=0;
-            fishOffset=Vector3.zero;overhead=overheadVelocity=0;
+            orbitYaw=yaw;orbitPitch=pitch;airTilt=airPullback=exchangeBlend=duelOrbit=duelVelocity=stepLead=shoulderAngle=DuelCloseUp=0;airLookUntil=0;
+            fishOffset=Vector3.zero;overhead=overheadVelocity=knifePullback=0;
+            knifePoints.Clear();
             currentDistance=IdleDistance;lockLift=downBlend=shoulderOffset=0;
             baseFov=60;
             focusHeight=IdleHeight;
@@ -260,12 +267,15 @@ namespace TomorinTrial
                 if(!closeCombatFrame)pulse=Mathf.Max(pulse,cue*4);
             }
             float targetTilt=0,pullback=0;
+            DuelCloseUp=0;
             if(player.Locked && InspectFrame!=Time.frameCount && Time.unscaledTime>=airLookUntil)
             {
                 Vector3 rawOffset=player.LockTarget.transform.position-player.transform.position;
                 bool fastLock=player.LockTarget is TrialEnemy boss && boss.IsBoss && !InkMainMenu.ReducedMotion;
                 float rawDistance=Vector3.ProjectOnPlane(rawOffset,Vector3.up).magnitude;
                 bool human=player.LockTarget is TrialEnemy {HumanPhase:true};
+                if(human)
+                    DuelCloseUp=Mathf.SmoothStep(0,1,Mathf.InverseLerp(3.6f,1.05f,rawOffset.magnitude));
                 if(fastLock)
                 {
                     // The fish jumps visually while its actor can remain underwater.
@@ -308,9 +318,13 @@ namespace TomorinTrial
                     float close=Mathf.SmoothStep(0,1,Mathf.InverseLerp(4.5f,2,rawDistance));
                     float grounded=Mathf.InverseLerp(1.55f,.25f,pullback);
                     exchangeBlend=Mathf.Lerp(exchangeBlend,close*grounded,1-Mathf.Exp(-7*dt));
-                    combatPitch=Mathf.Lerp(7,23,exchangeBlend);
+                    // Raise the view before a rush reaches the player's hat.
+                    float lift=Mathf.SmoothStep(0,1,Mathf.InverseLerp(6,2.4f,rawDistance));
+                    bool axe=player.LockTarget is TrialEnemy {QuayPhase:2};
+                    combatPitch=7+grounded*(11+(axe?25:21)*lift+9*DuelCloseUp);
                 }
                 else if(!human && inTown && WaterBoss && WaterBoss.isActiveAndEnabled)combatPitch=4;
+                if(!fastLock)combatPitch=Mathf.Lerp(combatPitch,human?34:16,DuelCloseUp);
                 pitch=Mathf.Lerp(pitch,combatPitch,1-Mathf.Exp(-(human && fastLock?9:6)*dt));
                 if(player.LockTarget is TrialEnemy giant && giant.Champion && giant.Champion.IsRemnant)desiredFocus.y+=.85f;
                 float framing=human?.38f:.11f;
@@ -332,15 +346,17 @@ namespace TomorinTrial
             float realDt=Mathf.Max(dt,Time.unscaledDeltaTime);
             bool quay=!TrialNetworkManager.SessionActive && inTown && WaterBoss && WaterBoss.isActiveAndEnabled;
             float response=inTown?1-Mathf.Exp(-(quay?32:90)*realDt):1;
+            float previousHeading=orbitYaw+duelOrbit-shoulderAngle;
             orbitYaw=Mathf.LerpAngle(orbitYaw,yaw,response);
             orbitPitch=Mathf.Lerp(orbitPitch,pitch,response);
             float fall=WaterBoss && WaterBoss.isActiveAndEnabled && !InkMainMenu.ReducedMotion?WaterBoss.FallFrame:0;
             bool duel=player.Locked && player.LockTarget is TrialEnemy rival && rival.HumanPhase;
+            bool axe=duel && player.LockTarget is TrialEnemy {QuayPhase:2};
             Quaternion rotation=Quaternion.Euler(Mathf.Lerp(orbitPitch,Mathf.Max(orbitPitch,29),fall),orbitYaw,0);
             Vector3 boom=rotation*Vector3.back;
             bool bossLocked=player.LockTarget is TrialEnemy enemy && enemy.IsBoss;
             float targetDistance=player.Locked?(bossLocked?7.4f:5.2f):Mathf.Lerp(IdleDistance,4.20f,moveBlend)+.65f*sprintBlend;
-            if(duel)targetDistance=InkMainMenu.ReducedMotion?4.85f:3.88f;
+            if(duel)targetDistance=InkMainMenu.ReducedMotion?4.85f:(axe?4.28f:4f)-.16f*exchangeBlend;
             if(inTown && player.LockTarget is TrialEnemy fish && fish.Boss && !fish.HumanPhase)
                 targetDistance=fish.Boss.Diving?6.5f:5.2f;
             if(bossLocked && player.LockTarget is TrialEnemy terrace && terrace.Champion && terrace.Champion.TerraceDuel)
@@ -355,7 +371,7 @@ namespace TomorinTrial
             currentDistance=Mathf.SmoothDamp(currentDistance,targetDistance,ref distanceVelocity,player.Locked?.2f:FollowTime,Mathf.Infinity,dt);
             pulse=Mathf.MoveTowards(pulse,0,Time.unscaledDeltaTime*24);
             float targetFov=player.Locked?(player.Sprinting?66:bossLocked?64:60):60+6*sprintBlend;
-            if(duel && !InkMainMenu.ReducedMotion)targetFov=56+3*exchangeBlend;
+            if(duel && !InkMainMenu.ReducedMotion)targetFov=56+2*exchangeBlend;
             baseFov=Mathf.SmoothDamp(baseFov,targetFov,ref fovVelocity,FollowTime,Mathf.Infinity,dt);
             pulseFov=Mathf.Lerp(pulseFov,pulse,1-Mathf.Exp(-12*Time.unscaledDeltaTime));
             view.fieldOfView=baseFov+(player.Locked || quay?pulseFov:0)+3*approach;
@@ -373,17 +389,62 @@ namespace TomorinTrial
             downBlend=Mathf.Lerp(downBlend,quay && player.Down?1:0,1-Mathf.Exp(-8*dt));
             aim.y=Mathf.Lerp(aim.y+.75f*lockLift,feet.y+.5f,downBlend);
             // Leave space beneath the boss bar for an upturned sword on the return cut.
-            if(duel && !InkMainMenu.ReducedMotion)aim.y+=.39f*exchangeBlend*Mathf.Clamp01((distance-2)/1.7f);
+            if(duel && !InkMainMenu.ReducedMotion)aim.y+=.08f*exchangeBlend*Mathf.Clamp01((distance-2)/1.7f);
             if(fall>0)aim+=Vector3.ClampMagnitude(WaterBoss.transform.position+Vector3.up-aim,5)*(.55f*fall);
             // Clear the brim of the player's hat when the opponent steps inside sword range.
             float shoulder=duel?.55f:inTown?.88f:.76f;
             if(duel && !InkMainMenu.ReducedMotion)
             {
                 float inside=Mathf.InverseLerp(2.8f,1.05f,Vector3.Distance(feet,player.LockTarget.transform.position));
-                shoulder=Mathf.Lerp(2.22f,1.18f,exchangeBlend)+inside*(.68f+1.75f*Mathf.Clamp01(airPullback));
+                shoulder=Mathf.Lerp(1.08f,.82f,exchangeBlend)+inside*(.36f+1.75f*Mathf.Clamp01(airPullback));
             }
             shoulderOffset=Mathf.Lerp(shoulderOffset,player.Locked?shoulder:quay?.46f:0,1-Mathf.Exp(-12*dt));
             var offset=boom*distance+rotation*Vector3.right*shoulderOffset;
+            // Keep both hands clear of the hat. Orbit the view without steering locked movement.
+            float sideAngle=0;
+            // Take the angle during the sidestep, before the return cut crosses the player.
+            float crossing=duel && !InkMainMenu.ReducedMotion && player.LockTarget is TrialEnemy stepping?stepping.LockStepSide:0;
+            stepLead=Mathf.Lerp(stepLead,crossing*8,1-Mathf.Exp(-12*dt));
+            shoulderAngle=duel?Mathf.Atan2(shoulderOffset,distance*Mathf.Cos(orbitPitch*Mathf.Deg2Rad))*Mathf.Rad2Deg:0;
+            if(duel && InspectFrame!=Time.frameCount && Time.unscaledTime>=airLookUntil)
+            {
+                var line=player.LockTarget.transform.position-feet;
+                float lag=Mathf.DeltaAngle(orbitYaw,Mathf.Atan2(line.x,line.z)*Mathf.Rad2Deg);
+                // Stay behind the player while leaving room beside the brim for the windup.
+                float close=Mathf.SmoothStep(0,1,Mathf.InverseLerp(5.2f,2,line.magnitude));
+                float lead=Mathf.Clamp(lag*.16f,-6,6);
+                // Hand the lead back to the measured bearing as the opponent rounds the player.
+                float step=stepLead*Mathf.InverseLerp(85,24,Mathf.Abs(lag));
+                // Separate the windup from the brim at arm's length, then return behind the player.
+                float melee=Mathf.SmoothStep(0,1,Mathf.InverseLerp(2.3f,1.05f,line.magnitude));
+                float angle=axe?Mathf.Lerp(14,23,melee):Mathf.Lerp(15,25,melee);
+                sideAngle=(shoulderAngle-angle+lead-step+lag)*close;
+                if(InkMainMenu.ReducedMotion)
+                    sideAngle=(shoulderAngle-Mathf.Lerp(12,axe?19:22,melee)+Mathf.Clamp(lag,-55,0)*.42f*DuelCloseUp+Mathf.Clamp(lag,-70,38)*Mathf.InverseLerp(135,75,Mathf.Abs(lag)))*DuelCloseUp;
+            }
+            // Smooth the final view heading, including changes in the shoulder offset.
+            if(duel && !InkMainMenu.ReducedMotion)
+            {
+                float bearing=orbitYaw-shoulderAngle;
+                float heading=Mathf.SmoothDampAngle(previousHeading,bearing+sideAngle,ref duelVelocity,.14f,248,dt);
+                duelOrbit=Mathf.DeltaAngle(bearing,heading);
+            }
+            else
+            {
+                duelVelocity=0;
+                float orbitStep=(InkMainMenu.ReducedMotion?90:210)*dt;
+                duelOrbit=Mathf.MoveTowards(duelOrbit,Mathf.Lerp(duelOrbit,sideAngle,1-Mathf.Exp(-12*dt)),orbitStep);
+            }
+            if(Mathf.Abs(duelOrbit)>.01f)offset=Quaternion.AngleAxis(duelOrbit,Vector3.up)*offset;
+            if(duel && !InkMainMenu.ReducedMotion)
+            {
+                // Share the frame during a fast retreat while the orbit catches up.
+                var right=Vector3.Cross(offset,Vector3.up).normalized;
+                float width=distance*Mathf.Tan(halfFov)*view.aspect;
+                float lateral=Vector3.Dot(player.LockTarget.transform.position-aim,right);
+                float shift=Mathf.Max(0,Mathf.Abs(lateral)-width*.46f);
+                aim+=right*(Mathf.Sign(lateral)*Mathf.Min(width*.35f,shift*.62f));
+            }
             // Orbit instead of zooming out when the fighters close to elbow distance.
             Vector3 point=aim+(duel && !InkMainMenu.ReducedMotion?offset.normalized*distance:offset);
             if(player.Locked || solo)point+=new Vector3(Mathf.Sin(Time.unscaledTime*89),Mathf.Sin(Time.unscaledTime*103),0)*shake*.045f;
@@ -416,6 +477,29 @@ namespace TomorinTrial
                 float fade=1-age/parryDuration;
                 float recoil=Mathf.Cos(age*72)*fade*fade;
                 look*=Quaternion.Euler(-.95f*recoil,.52f*Mathf.Sin(age*91)*fade*fade,.34f*recoil);
+            }
+            // Fit the casting hand and all live blades along the final view axis, without steering input.
+            if(knifePoints.Count>0 || knifePullback>0)
+            {
+                float required=0;
+                if(knifePoints.Count>0)
+                {
+                    var inverse=Quaternion.Inverse(look);
+                    float slope=Mathf.Tan(halfFov);
+                    required=duel?Mathf.Max(0,5.65f-distance):0;
+                    foreach(var knife in knifePoints)
+                    {
+                        var local=inverse*(knife-point);
+                        if(!duel && local.z<=0)continue;
+                        float depth=Mathf.Max((Mathf.Abs(local.x)+.35f)/(.83f*view.aspect),
+                            (Mathf.Abs(local.y)+.35f)/.72f)/slope;
+                        required=Mathf.Max(required,depth-local.z);
+                    }
+                    knifePoints.Clear();
+                }
+                required=Mathf.Min(required,4.5f);
+                knifePullback=Mathf.MoveTowards(knifePullback,required,(required>knifePullback?14:4)*realDt);
+                point-=look*Vector3.forward*knifePullback;
             }
             transform.SetPositionAndRotation(point,look);
         }

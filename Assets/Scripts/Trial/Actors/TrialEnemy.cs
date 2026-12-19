@@ -5,8 +5,9 @@ namespace TomorinTrial
     public sealed partial class TrialEnemy : TrialFighter
     {
         const float TerraceHealth=1800;
-        const float FishHealth=700,QuayFishHealth=10000;
-        const float FishPosture=150,QuayFishPosture=495;
+        const float FishHealth=700,QuayFishHealth=11600;
+        internal const float QuayAxeHealth=8000;
+        const float FishPosture=150,QuayFishPosture=620;
         public bool IsBoss { get; private set; }
         public float BodyRadius => HumanPhase?motor.radius:Boss && Boss.WaterDuel?1.65f*Boss.Growth:IsBoss?.75f:RunGuardKind==TrialRunGuardKind.Takosaki?.62f:.38f;
         public bool Awakened { get; private set; }
@@ -36,7 +37,7 @@ namespace TomorinTrial
         public bool Flinching=>FlinchRemaining>0;
         float flinchCooldown;
         internal bool MaintainsInitiativeAgainst(TrialFighter attacker)
-            =>HumanPhase?!AxeOpening && !SwordInterruptible && (exchange==Exchange.Strike || flight>0 || flinchCooldown>0):TrialDuelRead.IsBasicLight(attacker) &&
+            =>HumanPhase?KeepsDuelMove(attacker):Boss && Boss.Peeling || TrialDuelRead.IsBasicLight(attacker) &&
                 (Champion && Champion.Attacking && !Champion.Recovering || Boss && Boss.Skill!=DeepFishSkill.None && !Boss.Recovering);
 
         void HitFlinch(TrialFighter attacker)
@@ -49,7 +50,8 @@ namespace TomorinTrial
                 flinchCooldown=.42f;MoveBlend=0;
                 return;
             }
-            if(Boss && Boss.WaterDuel && Boss.Skill!=DeepFishSkill.None && !Boss.Recovering)return;
+            if(Boss && Boss.WaterDuel && (Boss.Skill!=DeepFishSkill.None && !Boss.Recovering ||
+                game.QuayDuel && PunishRetreat && TrialDuelRead.IsBasicLight(attacker)))return;
             if(MaintainsInitiativeAgainst(attacker))return;
             FlinchRemaining=attacker && attacker.Action==FighterAction.Heavy?.22f:.13f;
             // Later phases can finish their telegraphed strings under light pressure.
@@ -147,7 +149,8 @@ namespace TomorinTrial
         {
             ClearCombatHold();FlinchRemaining=0;resolveTime=0;resolvePending=false;Awakened=true;
             Begin(FighterAction.Free,0);
-            if(Boss){Boss.CancelAttack();Boss.TestMove((DeepFishSkill)id,variant);}
+            if(HumanPhase)TestDuelMove((DuelMove)id);
+            else if(Boss){Boss.CancelAttack();Boss.TestMove((DeepFishSkill)id,variant);}
             else {Champion.CancelAttack(true);Champion.BeginMove(id);}
             SingleMove=game.Hud.FreezeBoss;Frozen=false;
         }
@@ -164,7 +167,11 @@ namespace TomorinTrial
             TickRunStatuses(dt);
             TickResolve(dt);
             if(CombatFrozen)return;
-            if(QuayPhase==3 && knives.Count>0 && game.CombatTarget.Alive)FlyKnives(game.CombatTarget,dt);
+            if(QuayPhase==3 && knives.Count>0)
+            {
+                if(game.CombatTarget.Alive)FlyKnives(game.CombatTarget,dt);
+                else ClearKnives();
+            }
             if(TickSpellControl(dt))return;
             flinchCooldown=Mathf.Max(0,flinchCooldown-dt);
             if(!Alive)FlinchRemaining=0;
@@ -188,6 +195,7 @@ namespace TomorinTrial
             if(Boss)
             {
                 if(game.FishEntering)return;
+                if(game.QuayDuel)ReadRetreat(game.CombatTarget,dt);
                 if(HumanPhase){TickBase(dt);TickDuel(dt);return;}
                 if(Boss.Diving)
                 {
@@ -297,7 +305,14 @@ namespace TomorinTrial
 
         public override bool ReceiveHit(TrialFighter attacker,float damage,float postureDamage,bool unblockable=false)
             {
-            if(attacker is TrialPlayer && attacker.Action==FighterAction.Heavy && !Vulnerable &&
+            if(game.QuayDuel && Boss && attacker is TrialPlayer && attacker.Action==FighterAction.Heavy)
+            {
+                damage*=.86f;
+                postureDamage*=.64f;
+                if(Boss.Recovering && Vector3.Dot(transform.forward,attacker.transform.position-transform.position)<0)
+                    postureDamage*=1.2f;
+            }
+            else if(attacker is TrialPlayer && attacker.Action==FighterAction.Heavy && !Vulnerable &&
                 (Boss && Boss.Recovering || Champion && !Champion.TerraceDuel && Champion.Recovering))
             {
                 Vector3 approach=Vector3.ProjectOnPlane(attacker.transform.position-transform.position,Vector3.up);
@@ -331,21 +346,19 @@ namespace TomorinTrial
             }
             if(HumanPhase && !unblockable && GuardStrike(attacker))return false;
             if(!HumanPhase && game.QuayDuel && Boss && !exposed && !unblockable && attacker is TrialPlayer cutter &&
-                (Boss.WindingUp && Boss.WarningProgress>.32f ||
-                 Boss.Skill==DeepFishSkill.TidalCharge && Boss.SkillProgress is >=.36f and <=.69f) && !Boss.Diving &&
-                (Boss.TailAttack || Boss.Skill is DeepFishSkill.TidalCharge or DeepFishSkill.ReverseTail) &&
-                (cutter.Combo==15 || cutter.Action==FighterAction.Heavy || Boss.WarningProgress>.74f))
+                Boss.WindingUp && Boss.WarningProgress>=.72f && (Boss.TailAttack || Boss.Skill==DeepFishSkill.TidalCharge) &&
+                (cutter.Combo==TrialPlayer.GuardCleave || cutter.TryIntercept()))
             {
                 float away=Vector3.Dot(cutter.transform.forward,transform.right)>=0?1:-1;
                 Boss.CancelAttack();
                 BossFace(Quaternion.AngleAxis(away*56,Vector3.up)*transform.forward,720,.08f);
                 Begin(FighterAction.Stagger,.92f);
-                postureDamage+=75;
+                postureDamage+=38;
                 game.Effects.QuayClash(cutter.transform.position+cutter.transform.forward+Vector3.up,transform.right,true);
                 game.Effects.SurfaceSplash(transform.position,-transform.forward,1,14);
             }
-            bool braced=!HumanPhase && !exposed && !unblockable && postureDamage>0 &&
-                (Champion && Champion.BracesAgainst(attacker) || Boss && Boss.BracesAgainst(attacker)) &&
+            bool braced=!exposed && !unblockable && postureDamage>0 &&
+                (HumanPhase?BraceDuelStrike(attacker):Champion && Champion.BracesAgainst(attacker) || Boss && Boss.BracesAgainst(attacker)) &&
                 Vector3.Dot(transform.forward,Vector3.ProjectOnPlane(attacker.transform.position-transform.position,Vector3.up))>0;
             if(Champion)
             {
@@ -366,7 +379,7 @@ namespace TomorinTrial
             if(Boss && attacker)Recoil=Vector3.ProjectOnPlane(transform.position-attacker.transform.position,Vector3.up).normalized;
             if(Boss && Boss.WaterDuel && Boss.Recovering){damage*=1.2f;postureDamage*=1.35f;}
             damage*=(exposed?1.65f:braced?.65f:1)*(Boss && Boss.Boon==TrialBossBoon.IronScales?.92f:1);
-            float threshold=game.QuayDuel && Boss?(QuayPhase==1?8000:QuayPhase==2?5000:0):0;
+            float threshold=game.QuayDuel && Boss?(QuayPhase==1?QuayAxeHealth:QuayPhase==2?5000:0):0;
             if(threshold>0 && Health-damage<=threshold)
             {
                 Impact(attacker,Health-threshold);

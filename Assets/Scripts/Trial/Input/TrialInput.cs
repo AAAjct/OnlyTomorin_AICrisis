@@ -34,7 +34,8 @@ namespace TomorinTrial
         public bool Pause { get; private set; }
         internal bool ConsumeEntranceSkip()
         {
-            if(!Pause && Keyboard.current?.escapeKey.wasPressedThisFrame!=true)return false;
+            if(!Pause && Keyboard.current?.escapeKey.wasPressedThisFrame!=true &&
+                Touchscreen.current?.primaryTouch.press.wasPressedThisFrame!=true)return false;
             Pause=false;
             return true;
         }
@@ -82,7 +83,7 @@ namespace TomorinTrial
             NetworkDirected=true;NetworkYaw=value.yaw;Move=value.move;Look=Vector2.zero;Spells=value.spells;
             AttackHeld=(value.held&8)!=0;HeavyHeld=(value.held&4)!=0;Guard=(value.held&1)!=0;Sprint=(value.held&2)!=0;
             Attack=(value.pressed&1)!=0;Heavy=(value.pressed&2)!=0;Dodge=(value.pressed&4)!=0;
-            Jump=(value.pressed&64)!=0;
+            Jump=TrialBindings.JumpEnabled && (value.pressed&64)!=0;
             GuardPressed=(value.pressed&TrialControls.GuardPress)!=0;
             Heal=(value.pressed&8)!=0;Lock=(value.pressed&16)!=0;QuickTurn=(value.pressed&32)!=0;
         }
@@ -93,7 +94,7 @@ namespace TomorinTrial
             actions=Instantiate(source);
             move=actions.FindAction("Player/Move",true);look=actions.FindAction("Player/Look",true);
             attack=actions.FindAction("Player/Attack",true);sprint=actions.FindAction("Player/Sprint",true);
-            attack.AddBinding("<Keyboard>/j");sprint.AddBinding("<Gamepad>/leftStickPress");
+            attack.AddBinding("<Keyboard>/j");
             combat=new InputActionMap("SwordCombat");
             heavy=Button("Heavy","<Keyboard>/q","<Gamepad>/rightShoulder");
             dodge=Button("Dodge","<Keyboard>/space","<Gamepad>/buttonEast");
@@ -101,7 +102,7 @@ namespace TomorinTrial
             guard=Button("Guard","<Mouse>/rightButton","<Keyboard>/k","<Gamepad>/leftShoulder");
             heal=Button("Heal","<Keyboard>/r","<Gamepad>/dpad/up");
             target=Button("Lock","<Keyboard>/tab","<Mouse>/middleButton","<Gamepad>/rightStickPress");
-            quickTurn=Button("QuickTurn","<Keyboard>/x");
+            quickTurn=Button("QuickTurn","<Keyboard>/x","<Gamepad>/leftTrigger");
             pause=Button("Pause","<Keyboard>/escape","<Gamepad>/start");
             confirm=Button("Confirm","<Keyboard>/enter","<Gamepad>/buttonSouth");
             upgrade=Button("Upgrade","<Keyboard>/t","<Gamepad>/dpad/down");
@@ -141,7 +142,7 @@ namespace TomorinTrial
             // bindings can also read the same finger as a mouse/touch delta.
             if(look.activeControl?.device is Touchscreen || Application.isMobilePlatform && look.activeControl?.device is Mouse)Look=Vector2.zero;
             AttackHeld=attack.IsPressed() || TouchLight;Attack=attack.WasPressedThisFrame();HeavyHeld=heavy.IsPressed() || TouchHeavy;Heavy=heavy.WasPressedThisFrame();Dodge=dodge.WasPressedThisFrame();Guard=guard.IsPressed();
-            Jump=jump.WasPressedThisFrame();Upgrade=upgrade.WasPressedThisFrame();
+            Jump=TrialBindings.JumpEnabled && (jump.WasPressedThisFrame() || (touchPressed&64)!=0);Upgrade=upgrade.WasPressedThisFrame();
             GuardPressed=guard.WasPressedThisFrame() || touchGuardPressed;
             touchGuardPressed=false;
             // Mobile taps belong to UI controls, including taps reported as mouse clicks.
@@ -153,7 +154,7 @@ namespace TomorinTrial
             Look+=TouchLook;TouchLook=Vector2.zero;
             Attack|=(touchPressed&1)!=0;Heavy|=(touchPressed&2)!=0;Dodge|=(touchPressed&4)!=0;
             Heal|=(touchPressed&8)!=0;Lock|=(touchPressed&16)!=0;
-            Jump|=(touchPressed&64)!=0;
+            QuickTurn|=(touchPressed&32)!=0;
             Pause|=(touchPressed&128)!=0;Guard|=TouchGuard;touchPressed=0;
             Spells=touchSpells;touchSpells=0;
             for(int i=0;i<spellActions.Length;i++)

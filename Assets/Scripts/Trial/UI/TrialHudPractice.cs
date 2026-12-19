@@ -1,4 +1,5 @@
 using DG.Tweening;
+using DuelMove=TomorinTrial.TrialEnemy.DuelMove;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
@@ -45,7 +46,7 @@ namespace TomorinTrial
     public sealed partial class TrialHud
     {
         const int MoveRowHeight=32;
-        RectTransform practice,rows;
+        RectTransform practice,rows,phases;
         CanvasGroup practiceGroup;
         AudioSource practiceSound;
         TrialEnemy selectedBoss,lastLock;
@@ -141,6 +142,20 @@ namespace TomorinTrial
                 });
                 if(k==5)master=text.GetComponentInParent<PracticeOption>();
             }
+            phases=Panel("Phases",practice,Vector2.up,new Vector2(0,-254),new Vector2(270,36),Color.clear);
+            phases.gameObject.SetActive(false);
+            for(int i=1;i<=3;i++)
+            {
+                int phase=i;
+                var label=PracticeButton(phases,$"{phase}阶段",0,()=>{
+                    if(selectedBoss && selectedBoss.Alive && game.GateOpen && !game.FishEntering && !game.Finishing)
+                        selectedBoss.TestStage(phase);
+                });
+                var button=(RectTransform)label.transform.parent;
+                button.anchoredPosition+=Vector2.right*((i-1)*85);
+                button.sizeDelta=new Vector2(84,34);
+                label.rectTransform.sizeDelta=new Vector2(66,34);
+            }
             var clip=Panel("Moves",practice,Vector2.up,new Vector2(0,-258),new Vector2(270,height-266),Color.clear);
             bossChoice=PracticeButton(practice,"—",6,()=>{if(selectedBoss && selectedBoss.Boss)ToggleFish();else ChooseBoss(true);});bossChoice.color=gold;
             var band=Panel("Brush", (RectTransform)bossChoice.transform.parent,Vector2.up,new Vector2(0,-1),new Vector2(256,33),Color.white);
@@ -163,8 +178,8 @@ namespace TomorinTrial
                 arrow.localRotation=Quaternion.Euler(0,0,open?-90:0);
                 float offset=open?144:0;
                 ((RectTransform)bossChoice.transform.parent).anchoredPosition=new Vector2(5,-216-offset);
-                clip.anchoredPosition=new Vector2(0,-258-offset);
-                clip.sizeDelta=new Vector2(270,height-266-offset);
+                phases.anchoredPosition=new Vector2(0,-254-offset);
+                LayoutMoves();
                 EventSystem.current.SetSelectedGameObject(null);
             }
             master.expand=Expand;
@@ -232,6 +247,14 @@ namespace TomorinTrial
             _=>TrialBoss.NameOf(skill)
         };
 
+        void LayoutMoves()
+        {
+            var clip=(RectTransform)rows.parent;
+            float top=4-phases.anchoredPosition.y+(phases.gameObject.activeSelf?36:0);
+            clip.anchoredPosition=new Vector2(0,-top);
+            clip.sizeDelta=new Vector2(270,practice.rect.height-top-8);
+        }
+
         void ChooseBoss(bool cycle)
         {
             var locked=game.Player.Target;
@@ -243,7 +266,7 @@ namespace TomorinTrial
                 if(passed && !next)next=e;
                 if(e==selectedBoss)passed=true;
             }
-            var choice=cycle?(next?next:first):locked && locked.IsBoss && locked.Alive && locked!=lastLock?locked:passed?selectedBoss:first;
+            var choice=cycle?(next?next:first):locked && locked.IsBoss && locked.Alive && locked.isActiveAndEnabled && game.GateOpen && locked!=lastLock?locked:passed?selectedBoss:first;
             lastLock=locked;
             if(choice==selectedBoss && !cycle && selectedPhase==(choice?choice.QuayPhase:0))return;
             selectedBoss=choice;
@@ -254,26 +277,54 @@ namespace TomorinTrial
             fishArrow.parent.gameObject.SetActive(fish);
             fishArrow.localRotation=Quaternion.Euler(0,0,fishOpen?-90:0);
             rows.parent.gameObject.SetActive(!fish || fishOpen);
-            int index=0;
+            int index=0,phase=selectedPhase;
             void Add(string name,int id)=>PracticeButton(rows,name,index++,()=>{
-                if(choice && choice.Alive && game.GateOpen && !game.FishEntering && !game.Finishing)choice.TestMove(id,0);
+                if(choice && choice.Alive && choice.QuayPhase==phase && !choice.ChangingStage && game.GateOpen && !game.FishEntering && !game.Finishing)choice.TestMove(id,0);
             });
-            if(fish && game.QuayDuel)
+            phases.gameObject.SetActive(fish && game.QuayDuel);
+            LayoutMoves();
+            if(fish && choice.HumanPhase)
             {
-                for(int i=1;i<=3;i++)
+                bool axe=selectedPhase==2;
+                void Cut(string name,DuelMove move)=>Add(name,(int)move);
+                Cut(axe?"横扫斧":"横斩",DuelMove.Sweep);
+                Cut(axe?"上挑斧":"上挑斩",DuelMove.Rise);
+                Cut(axe?"突进横劈":"突刺",DuelMove.Drive);
+                Cut(axe?"回旋斧":"回旋斩",DuelMove.Wheel);
+                Cut(axe?"重劈斧":"下劈",DuelMove.Drop);
+                Cut(axe?"跳劈斧":"跳斩",DuelMove.Leap);
+                if(axe)
                 {
-                    int phase=i;
-                    var label=PracticeButton(rows,$"{phase}阶段",index,()=>{
-                        if(choice && choice.Alive && game.GateOpen && !game.FishEntering && !game.Finishing)choice.TestStage(phase);
-                    });
-                    var button=(RectTransform)label.transform.parent;
-                    button.anchoredPosition+=Vector2.right*((i-1)*85);
-                    button.sizeDelta=new Vector2(84,MoveRowHeight-2);
-                    label.rectTransform.sizeDelta=new Vector2(66,MoveRowHeight-2);
+                    Cut("低扫斧",DuelMove.Low);
+                    Cut("退步挑斧",DuelMove.YieldRise);
+                    Cut("低扫撤步",DuelMove.PressLow);
+                    Cut("三连斧",DuelMove.Cascade);
+                    Cut("上勾拳",DuelMove.Uppercut);
+                    Cut("肘击",DuelMove.Elbow);
+                    Cut("扫腿",DuelMove.Reap);
                 }
-                index++;
+                else
+                {
+                    Cut("滑刺",DuelMove.Slide);
+                    Cut("反击斩",DuelMove.Riposte);
+                    Cut("穿身斩",DuelMove.Cross);
+                    Cut("后撤回斩",DuelMove.BackCut);
+                    Cut("侧身上挑",DuelMove.FlankRise);
+                    Cut("回身突刺",DuelMove.ReturnThrust);
+                    Cut("撤步反撩",DuelMove.YieldRiposte);
+                    Cut("进劈抽身",DuelMove.PressChop);
+                    Cut("飞刀",DuelMove.Knife);
+                    Cut("侧闪",DuelMove.StepAside);
+                    Cut("后撤步",DuelMove.StepBack);
+                    Cut("勾拳",DuelMove.Hook);
+                    Cut("回旋踢",DuelMove.Roundhouse);
+                    Cut("脚跟下劈",DuelMove.Heel);
+                }
+                Cut("假动作",DuelMove.Fake);
+                Cut("膝撞",DuelMove.Knee);
+                Cut("正踢",DuelMove.Kick);
             }
-            if(fish && !choice.HumanPhase)
+            else if(fish)
             {
                 foreach(DeepFishSkill skill in System.Enum.GetValues(typeof(DeepFishSkill)))
                 {
@@ -287,12 +338,12 @@ namespace TomorinTrial
         }
         internal bool SoloControls()
         {
-            if(game.Finishing){game.TickKick();return true;}
-            if(game.FishEntering){foreach(var boss in game.Enemies)boss.Frozen=false;return false;}
             var key=Keyboard.current;
-            if(key!=null && key.f1Key.wasPressedThisFrame && !game.FishEntering)
+            if(key!=null && key.f1Key.wasPressedThisFrame && !game.Finishing && !game.FishEntering)
                 TogglePractice();
             if(showing)ChooseBoss(false);
+            if(game.Finishing){game.TickKick();return true;}
+            if(game.FishEntering){foreach(var boss in game.Enemies)boss.Frozen=false;return false;}
             if(Boxes && !boxes)
             {
                 boxes=gameObject.AddComponent<TrialBoxes>();
@@ -303,7 +354,12 @@ namespace TomorinTrial
             {
                 if(!e || !e.IsBoss)continue;
                 e.PinHealth=switches[0];e.PinEnergy=switches[1];
-                if(!FreezeBoss || !(e.Boss?e.Boss.Skill!=DeepFishSkill.None || e.Boss.ActiveHazards>0:e.Champion && (e.Champion.Attacking || e.Champion.ActiveHazards>0)))e.SingleMove=false;
+                if(e.SingleMove)
+                {
+                    bool active=e.HumanPhase?e.DuelMoveActive:e.Boss?e.Boss.Skill!=DeepFishSkill.None || e.Boss.ActiveHazards>0:
+                        e.Champion && (e.Champion.Attacking || e.Champion.ActiveHazards>0);
+                    e.SingleMove=FreezeBoss && active;
+                }
                 e.Frozen=FreezeBoss && !e.SingleMove && e.Alive;
             }
             game.Player.PinHealth=switches[3];game.Player.PinEnergy=switches[4];

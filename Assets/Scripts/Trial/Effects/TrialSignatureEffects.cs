@@ -83,16 +83,49 @@ namespace TomorinTrial
 
         QuayTrace quayTrace;
         MaterialPropertyBlock knifeStroke;
-        internal void KnifeTrail(Vector3 point,Vector3 line,float travel)
+        internal void KnifeBlast(Vector3 point,float radius)
         {
-            // Each knife needs its own draw even when a sword cut is active.
+            StartCoroutine(BlastWave(point+Vector3.up*.085f,radius));
+            Burst(point+Vector3.up*.26f,new Color(2.5f,.55f,.08f),36);
+            for(int i=0;i<12;i++)
+            {
+                var direction=Quaternion.Euler(0,i*137.5f,0)*Vector3.forward;
+                vapor.Emit(new ParticleSystem.EmitParams{
+                    position=point+Vector3.up*.15f+direction*.23f,
+                    velocity=direction*(2+i%4)+Vector3.up*(2+i%3),
+                    startLifetime=.32f+i%4*.045f,startSize=1.2f+i%3*.31f,
+                    startColor=i%3==0?new Color(3,1,.18f,.9f):new Color(1.65f,.05f,.012f,.76f)},1);
+            }
+            SurfaceSplash(point,Vector3.up,.8f,16);
+            Sound("tideImpact",point,.85f);
+        }
+
+        System.Collections.IEnumerator BlastWave(Vector3 point,float radius)
+        {
+            for(float t=0;t<1;t+=Time.deltaTime/.38f)
+            {
+                KnifeTrace(point,Quaternion.Euler(90,0,0),new Vector4(radius*1.18f,t,0,0),1,5);
+                yield return null;
+            }
+        }
+
+        internal void KnifeGlow(Vector3 point,int kind,float power)
+            =>KnifeTrace(point,game.CameraRig.View.transform.rotation,new Vector4(.42f,power,0,0),kind,4);
+
+        internal void KnifeTrail(Vector3 point,Vector3 line,float travel,int kind,float speed)
+        {
+            float length=Mathf.Min(travel,(InkMainMenu.ReducedMotion?.33f:.64f)*speed);
+            KnifeTrace(point-line*.18f,Quaternion.LookRotation(line),new Vector4(length,1,0,Time.time),kind,3);
+        }
+
+        void KnifeTrace(Vector3 point,Quaternion rotation,Vector4 arc,int kind,int mode)
+        {
             quayTrace??=new QuayTrace(this);
             knifeStroke??=new MaterialPropertyBlock();
-            float length=Mathf.Min(travel,InkMainMenu.ReducedMotion?.42f:.92f);
-            knifeStroke.SetVector("_Arc",new Vector4(length,1,0,Time.time));
-            knifeStroke.SetVector("_Stroke",new Vector4(0,3,1,0));
-            var draw=new RenderParams(quayTrace.renderer.sharedMaterial){matProps=knifeStroke,worldBounds=new Bounds(point,Vector3.one*3)};
-            Graphics.RenderMesh(draw,quayTrace.mesh,0,Matrix4x4.TRS(point-line*.068f,Quaternion.LookRotation(line),Vector3.one));
+            knifeStroke.SetVector("_Arc",arc);
+            knifeStroke.SetVector("_Stroke",new Vector4(kind,mode,1,0));
+            var draw=new RenderParams(quayTrace.renderer.sharedMaterial){matProps=knifeStroke,worldBounds=new Bounds(point,Vector3.one*(mode==5?2*arc.x:3))};
+            Graphics.RenderMesh(draw,quayTrace.mesh,0,Matrix4x4.TRS(point,rotation,Vector3.one));
         }
 
         internal void TraceQuayPoint(Vector3 tip,Vector3 direction,float extension,bool sword=false)

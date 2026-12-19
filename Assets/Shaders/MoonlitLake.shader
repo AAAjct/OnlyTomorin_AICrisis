@@ -133,6 +133,7 @@ Shader "Tomorin/Moonlit Lake"
                         float2 uv=(cell+float2(n%2,n/2)+.5)/64;
                         float4 hit=SAMPLE_TEXTURE2D_LOD(_RainImpacts,sampler_RainImpacts,frac(uv),0);
                         float age=t-hit.z;
+                        UNITY_BRANCH if(hit.w==0 || age>=.5)continue;
                         float2 delta=p-hit.xy;
                         float r=length(delta)+.0001;
                         // A short impact dimple gives way to a spreading capillary wave.

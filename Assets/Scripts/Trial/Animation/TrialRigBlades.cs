@@ -464,6 +464,7 @@ namespace TomorinTrial
             float contact=secondContact==second?contactAt:4;
             if(!curved && cut.span==0 && player.Combo!=TrialPlayer.TwinFinish && contact<1)sweep=Mathf.Min(1,Mathf.Max(sweep,contact+.07f));
             if(curved)fade*=Ease(0,.18f,sweep)*(1-Ease(.35f,.46f,p));
+            if(scenery)fade*=scenery.MeleeEffectScale;
             edge.transform.localPosition=curved?Vector3.forward*Mathf.Lerp(-.73f,.26f,sweep):cut.origin;
             float scale=heavy && TrialPlayer.GroundHeavy(player.Combo)?player.ReachScale:1;
             edgeProperties.SetFloat("_CrossSpan",cut.span*scale);

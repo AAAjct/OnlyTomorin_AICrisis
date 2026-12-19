@@ -10,10 +10,14 @@ namespace TomorinTrial
 
         float parryTime;
         bool usedFlip,linkChecked,escapeQueued;
-        float recoveryAge,baitTime;
+        float recoveryAge,baitTime,peelTime,peelReady;
+        bool widePeel;
+        float peelSide;
+        internal bool Peeling=>peelTime>0;
         bool offerBack;
-        bool LateFish=>Enraged || game.QuayDuel && fighter.Health<=9100;
-        bool Rage=>Enraged && Frenzied || game.QuayDuel && fighter.Health<=8550;
+        float FishProgress=>Mathf.InverseLerp(fighter.MaxHealth,TrialEnemy.QuayAxeHealth,fighter.Health);
+        bool LateFish=>Enraged || game.QuayDuel && FishProgress>=.45f;
+        bool Rage=>Enraged && Frenzied || game.QuayDuel && FishProgress>=.725f;
         float Rest=>Rage?.52f:LateFish?.65f:.82f;
         int Slots=>MaxQuayMoves-(Skill==None?0:comboDepth+1);
         static int Cost(DeepFishSkill move)=>move is RushTail or Undertow?2:1;
@@ -21,12 +25,42 @@ namespace TomorinTrial
         void ResetTactics()
         {
             escapeQueued=false;
-            baitTime=0;
+            peelTime=baitTime=0;
         }
 
         bool BaitPlayer(Vector3 forward,float range,bool blocked,float dt)
         {
-            if(baitTime<=0 || blocked || game.Player.Down || duel.LightPressure || duel.Charging || range<4 || range>10)
+            if(peelTime<=0 && AttacksStarted>0 && !blocked && range<5.6f && Time.time>=peelReady &&
+                !game.Player.Down && (duel.RepeatingLight || duel.RepeatingHeavy || duel.HoldingGuard))
+            {
+                widePeel=!widePeel;
+                var inward=new Vector3(-transform.position.x,0,-159-transform.position.z);
+                peelSide=Vector3.Dot(inward,Vector3.Cross(Vector3.up,forward))>0?1:-1;
+                peelTime=.68f;
+                peelReady=Time.time+7;
+                baitTime=0;
+                game.Effects.SurfaceSplash(transform.position,forward,.8f,15);
+            }
+            if(peelTime>0)
+            {
+                peelTime-=dt;
+                var side=Vector3.Cross(Vector3.up,forward);
+                float pace=Mathf.Sin(Mathf.PI*Mathf.Clamp01(peelTime/.68f));
+                var velocity=side*(peelSide*(widePeel?11:4))-forward*Mathf.Clamp((8-range)*6,0,widePeel?9:14);
+                fighter.BossFace(forward,420,dt);
+                fighter.BossMove(velocity*pace,dt);
+                fighter.BossMotion(pace);
+                if(peelTime>0)return true;
+                if(blocked || game.Player.Down || game.Player.Action==FighterAction.Stagger)return false;
+                // Pick the return only after seeing whether the player chased the retreat.
+                var reply=range<5.4f?(widePeel?ReverseTail:DelayedSlam):widePeel?RushTail:RiptideRush;
+                if(!Legal(reply,range,false,false))reply=range<5.4f?BellySlam:TidalCharge;
+                if(!Legal(reply,range,false,false))return false;
+                comboDepth=0;lastOpener=reply;
+                StartSkill(reply);
+                return true;
+            }
+            if(fighter.PunishRetreat || baitTime<=0 || blocked || game.Player.Down || duel.LightPressure || duel.Charging || range<4 || range>10)
             {baitTime=0;return false;}
             baitTime-=dt;
             if(Vector3.Dot(game.Player.PlanarVelocity,forward)<-2)
@@ -97,7 +131,23 @@ namespace TomorinTrial
             nearTail=game.CameraRig.WaterBoss.NearTail(player);
             offerDive=range>8 && WantsDive(range);
             fishOpening=None;
+            if(!blocked && AttacksStarted>0 && range<5.6f && (duel.RepeatingHeavy || duel.RepeatingLight))
+            {
+                if(Legal(Breach,range,false,nearTail))return Breach;
+                if(duel.RepeatingHeavy && Legal(DelayedSlam,range,false,nearTail))return DelayedSlam;
+                if(Legal(ReverseTail,range,false,nearTail))return ReverseTail;
+            }
+            if(fighter.PunishRetreat && !blocked)
+            {
+                if(range<4)return previousChoice==TailSweep?BellySlam:TailSweep;
+                if(range<=10)return previousChoice==TidalCharge?RiptideRush:TidalCharge;
+                if(range<=13)return RiptideRush;
+                if(Legal(Breach,range,false,false))return Breach;
+            }
             fighter.Decide(QuayMoment.Opening,range);
+            // The recent-move filter can reject every close attack. Never orbit indefinitely.
+            if(fishOpening==None && !blocked && range<5.8f)
+                return previousChoice==TailSweep?BellySlam:TailSweep;
             return fishOpening;
         }
 
@@ -146,7 +196,7 @@ namespace TomorinTrial
                 fighter.Decide(QuayMoment.Follow,range);
             else if(nearTail && Legal(Backwash,range,pathBlocked,true))
                 fishOpening=Backwash;
-            else if(range>5 && (duel.Healing || duel.Kiting) && !pathBlocked)
+            else if(range>5 && (duel.Healing || duel.Kiting || fighter.PunishRetreat) && !pathBlocked)
             {
                 if(Legal(TidalCharge,range,false,false))fishOpening=TidalCharge;
                 else if(Legal(Breach,range,false,false))fishOpening=Breach;

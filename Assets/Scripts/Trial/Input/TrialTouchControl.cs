@@ -11,6 +11,8 @@ namespace TomorinTrial
         public RectTransform Knob;
         public RectTransform StickVisual;
         Vector2 stickCenter,stickHome;
+        Vector2 lastTap;
+        float pressTime,lastTapTime=-1;
         int pointer=int.MinValue;
         UnityEngine.UI.Graphic surface;
         Color idleTint;
@@ -18,6 +20,7 @@ namespace TomorinTrial
         public void OnPointerDown(PointerEventData e)
         {
             if(pointer!=int.MinValue)return;pointer=e.pointerId;
+            if(Look)pressTime=Time.unscaledTime;
             if(surface&&!Stick&&!Look)
             {
                 surface.color=new Color(1,.82f,.47f);
@@ -51,7 +54,19 @@ namespace TomorinTrial
             Input.TouchSprint=value.sqrMagnitude>=(Input.TouchSprint?.85f*.85f:.95f*.95f);
             if(Knob)Knob.anchoredPosition=value*width*.30f;
         }
-        public void OnPointerUp(PointerEventData e){if(pointer==e.pointerId)Release();}
+        public void OnPointerUp(PointerEventData e)
+        {
+            if(pointer!=e.pointerId)return;
+            Release();
+            if(!Look || e.dragging || Time.unscaledTime-pressTime>.25f)return;
+            if(Time.unscaledTime-lastTapTime<.3f && Vector2.Distance(e.position,lastTap)<Screen.height*.08f)
+            {
+                Input.PressTouch(32);
+                lastTapTime=-1;
+                return;
+            }
+            lastTap=e.position;lastTapTime=Time.unscaledTime;
+        }
         void Release()
         {
             if(pointer==int.MinValue)return;
@@ -65,7 +80,7 @@ namespace TomorinTrial
             if(Action==1)Input.TouchLight=false;
             if(Stick){Input.TouchSprint=false;Input.TouchMove=Vector2.zero;}
         }
-        void OnDisable(){Release();}
+        void OnDisable(){lastTapTime=-1;Release();}
         void OnApplicationFocus(bool focused){if(!focused)Release();}
     }
 }

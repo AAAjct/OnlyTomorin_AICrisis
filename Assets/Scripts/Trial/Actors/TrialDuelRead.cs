@@ -16,11 +16,12 @@ namespace TomorinTrial
         public bool Charging=>Ready && (Action==FighterAction.Charge || Action==FighterAction.Heavy);
         public bool LightPressure=>Ready && basicLight;
         public bool RepeatingLight=>lightHabit>=HabitThreshold;
+        public bool RepeatingHeavy=>heavyHabit>=HabitThreshold;
         public bool HoldingGuard=>GuardAge>=.45f;
         public bool RepeatingParry=>parryHabit>=HabitThreshold || guardHabit>=2.45f;
         public bool EarlyDodge=>DodgeHabit>=HabitThreshold;
         TrialPlayer observed;
-        float lightHabit,parryHabit,guardHabit,lastActionTime;
+        float lightHabit,heavyHabit,parryHabit,guardHabit,lastActionTime;
         int combo;
         Vector3 lastPosition;
         float lateral,retreat;
@@ -35,7 +36,7 @@ namespace TomorinTrial
         public void Reset()
         {
             observed=null;Action=FighterAction.Free;ActionAge=GuardAge=DodgeHabit=0;
-            lightHabit=parryHabit=guardHabit=lastActionTime=0;lateral=retreat=0;combo=0;basicLight=wasGuarding=false;
+            lightHabit=heavyHabit=parryHabit=guardHabit=lastActionTime=0;lateral=retreat=0;combo=0;basicLight=wasGuarding=false;
         }
 
         public void Tick(TrialPlayer target,float dt,Transform observer=null)
@@ -60,6 +61,7 @@ namespace TomorinTrial
             lastPosition=position;
             DodgeHabit=Mathf.Max(0,DodgeHabit-dt*.22f);
             lightHabit=Mathf.Max(0,lightHabit-dt*.48f);
+            heavyHabit=Mathf.Max(0,heavyHabit-dt*.32f);
             guardHabit=Mathf.Max(0,guardHabit-dt*.34f);
             parryHabit=Mathf.Max(0,parryHabit-dt*.13f);
             basicLight=IsBasicLight(target);
@@ -68,6 +70,8 @@ namespace TomorinTrial
                 Action=target.Action;ActionAge=0;
                 if(Action==FighterAction.Dodge)DodgeHabit=Mathf.Min(3,DodgeHabit+1);
                 if(basicLight)lightHabit=Mathf.Min(3,lightHabit+1);
+                if(Action==FighterAction.Heavy && TrialPlayer.GroundHeavy(target.Combo))
+                    heavyHabit=Mathf.Min(3,heavyHabit+1);
             }
             else ActionAge+=dt;
             combo=target.Combo;lastActionTime=target.ActionTime;

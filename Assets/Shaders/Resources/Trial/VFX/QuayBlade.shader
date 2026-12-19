@@ -28,6 +28,13 @@ Shader "Trial/QuayBlade"
             {
                 Varyings o;
                 float t=position.x;
+                if(_Stroke.y>3.5)
+                {
+                    float2 uv=float2(t*2-1,position.y);
+                    o.position=TransformObjectToHClip(float3(uv*_Arc.x*(1-position.z),0));
+                    o.uv=float4(uv,0,0);
+                    return o;
+                }
                 if(_Stroke.y>1.5)
                 {
                     // The two strips share the point. The outer wake falls behind the edge.
@@ -35,7 +42,7 @@ Shader "Trial/QuayBlade"
                     float3 world=TransformObjectToWorld(float3(0,0,(t-1)*_Arc.x));
                     float3 side=cross(axis,GetWorldSpaceNormalizeViewDir(world));
                     float width=lerp(.064,.105,_Stroke.w)*(1-position.z)+position.z*_Stroke.w*.38;
-                    if(_Stroke.y>2.5)width=.026*(1-position.z);
+                    if(_Stroke.y>2.5)width=lerp(.043,.016,position.z);
                     world+=side*rsqrt(.004+dot(side,side))*position.y*width*sqrt(saturate(4*t*(1-t)));
                     o.position=TransformWorldToHClip(world);
                     o.uv=float4(t,position.y,1+position.z,1);
@@ -82,9 +89,31 @@ Shader "Trial/QuayBlade"
                 float t=i.uv.x,sword=_Stroke.x;
                 if(_Stroke.y>2.5)
                 {
-                    // A single translucent white slipstream, tapered away from the knife.
-                    half a=.54*smoothstep(0,.84,t)*(1-smoothstep(.90,1,t))*(1-smoothstep(.12,1,abs(i.uv.y)));
-                    return half4(a,a,a,a);
+                    half3 tint=sword<.5?half3(.78,.91,1):sword<1.5?half3(.56,.012,.018):half3(.23,.62,1);
+                    half3 hot=sword<.5?half3(1.5,1.48,1.4):sword<1.5?half3(1.75,.11,.035):half3(.71,1.4,1.98);
+                    if(_Stroke.y>4.5)
+                    {
+                        float time=_Arc.y;
+                        float2 uv=i.uv.xy;
+                        float grain=SAMPLE_TEXTURE2D(_Mist,sampler_Mist,.5+uv*.46).a;
+                        float radius=.85-.77*pow(1-time,4);
+                        float d=length(uv)-radius+.12*(grain-.5);
+                        float lip=exp2(-abs(d)*31);
+                        float flame=exp2(-abs(d+.1)*7)*smoothstep(.06,.72,grain);
+                        float fade=(1-time)*(1-time);
+                        return half4(half3(3.3,.6,.06)*lip+half3(2.4,.065,.02)*flame,.72*lip+.65*flame)*fade;
+                    }
+                    if(_Stroke.y>3.5)
+                    {
+                        float r=dot(i.uv.xy,i.uv.xy);
+                        half glow=(exp2(-r*6)*.48+exp2(-r*52))*_Arc.y;
+                        return half4((sword>1.5?half3(.04,.35,1.35):hot)*glow,.35*glow);
+                    }
+                    float mist=SAMPLE_TEXTURE2D(_Mist,sampler_Mist,float2(t*.76,i.uv.y*.28+.5)).a;
+                    float core=i.uv.z-1;
+                    float fade=smoothstep(.03,.86,t)*(1-smoothstep(.91,1,t));
+                    half a=fade*(.34+.29*core)*(.72+.28*mist)*(1-smoothstep(.08,1,abs(i.uv.y)));
+                    return half4(lerp(tint,hot,t*t*(.25+.75*core))*a,a);
                 }
                 float age=saturate((_Time.y-_Arc.w)/_Stroke.z);
                 float d=lerp(i.uv.y,abs(i.uv.y),saturate(_Stroke.y));

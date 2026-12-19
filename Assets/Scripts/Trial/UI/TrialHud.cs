@@ -202,6 +202,36 @@ namespace TomorinTrial
             UpdateRespawnCountdown();
         }
 
+        internal void ShowOpeningLine()
+        {
+            var area=Panel("Opening dialogue",touchRoot?touchRoot:root,Vector2.zero,Vector2.zero,Vector2.zero,Color.clear);
+            area.anchorMax=Vector2.one;
+            var group=area.gameObject.AddComponent<CanvasGroup>();
+            group.blocksRaycasts=false;
+            void Row(string label,string text,float y,int size,Color color)
+            {
+                var row=Label(label,area,text,new Vector2(.5f,y),new Vector2(-360,32),new Vector2(720,64),size,color,TextAnchor.MiddleCenter);
+                var outline=row.gameObject.AddComponent<UnityEngine.UI.Outline>();
+                outline.effectColor=black;
+                outline.effectDistance=new Vector2(1.5f,-1.5f);
+            }
+            Row("Speaker","凑企鹅",.134f,42,new Color(1,.81f,.48f));
+            Row("Opening line","据说，大肥鱼出没在前方的水域内。",.062f,38,new Color(1,.97f,.89f));
+            StartCoroutine(FadeOpeningLine(group));
+        }
+
+        System.Collections.IEnumerator FadeOpeningLine(CanvasGroup line)
+        {
+            const float duration=2.75f;
+            for(float age=0;age<duration && !game.GateOpen;age+=Time.deltaTime)
+            {
+                float alpha=game.Mode==TrialMode.Playing?Mathf.Min(Mathf.Clamp01(age/.2f),Mathf.Clamp01((duration-age)/.25f)):0;
+                line.alpha=alpha;
+                yield return null;
+            }
+            Destroy(line.gameObject);
+        }
+
         internal System.Collections.IEnumerator FadeOut()
         {
             var cover=Panel("Fade",root,Vector2.zero,Vector2.zero,Vector2.zero,Color.clear);

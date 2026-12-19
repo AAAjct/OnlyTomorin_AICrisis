@@ -42,7 +42,7 @@ namespace TomorinTrial.Editor
                 read.Tick(player,10);Check(!read.EarlyDodge,"changed behavior erases dodge habit",results);
                 Set(player,"Action",FighterAction.Light);read.Tick(player,0);read.Tick(player,.2f);
                 Check(read.Weight(TrialChampionCatalog.Move(ChampionKind.Anon,8))>read.Weight(gold),"light pressure invites a baitable counter stance",results);
-                Set(player,"Combo",1);read.Tick(player,.2f);
+                Set(player,"Combo",TrialPlayer.CrossDraw);read.Tick(player,.2f);
                 Check(read.RepeatingLight && !read.Ready,"consecutive basic lights are counted even when the action enum does not change",results);
                 Set(player,"Combo",TrialPlayer.BehindThrust);read.Tick(player,.25f);read.Tick(player,.2f);
                 Check(!read.LightPressure,"a specialized light followup is distinct from basic light pressure",results);

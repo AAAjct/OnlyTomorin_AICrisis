@@ -31,7 +31,7 @@ namespace TomorinTrial
         internal void OpenQuay()
         {
             ResetTactics();usedFlip=false;cooldown=1.35f;ultimateReady=spinReady=0;
-            parryTime=-20;
+            parryTime=-20;peelReady=0;widePeel=false;
         }
 
         // Keep the extended fluke inside the banks, including during a full turn.

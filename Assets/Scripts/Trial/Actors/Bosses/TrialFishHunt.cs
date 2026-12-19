@@ -35,7 +35,7 @@ namespace TomorinTrial
             {
                 fighter.BossFace(forward,265,dt);fighter.BossMotion(0);return;
             }
-            if(game.QuayDuel && fighter.GiveSpace(distance,dt))
+            if(game.QuayDuel && peelTime<=0 && fighter.GiveSpace(distance,dt))
             {
                 fighter.BossFace(forward,165,dt);fighter.BossMotion(0);return;
             }
@@ -65,7 +65,8 @@ namespace TomorinTrial
             }
             float advance=distance>7?1.9f:retreat?-.85f:Mathf.Clamp((distance-3.25f)*.72f,-.8f,1);
             // Arc out after a parried string, once the player's opening has elapsed.
-            bool peel=game.QuayDuel && duelDeflected && Time.time<parryTime && distance<6;
+            bool peel=game.QuayDuel && distance<6 && (duelDeflected && Time.time<parryTime ||
+                duel.RepeatingLight || duel.RepeatingHeavy);
             if(peel)
                 advance=Mathf.Clamp(distance-5.8f,-1.6f,0);
             var course=forward*advance+side*(distance>9?.38f:1);

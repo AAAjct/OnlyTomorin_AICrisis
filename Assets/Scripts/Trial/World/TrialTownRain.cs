@@ -165,7 +165,7 @@ namespace TomorinTrial
             // Trace each drop once. Its lifetime and its splash share the first surface along the wind.
             float gust=1.15f+.68f*Mathf.Sin(now*.83f)+.28f*Mathf.Sin(now*2.3f);
             float crosswind=.32f+.46f*Mathf.Sin(now*.59f);
-            credit+=Mathf.Min(Time.deltaTime,.05f)*(Application.isMobilePlatform?1100:2750)*showers;
+            credit+=(TrialGraphicsBudget.Performance?Mathf.Min(Time.deltaTime*720,16):Mathf.Min(Time.deltaTime,.05f)*2750)*showers;
             for(;credit>=1;credit--)
             {
                 float drop=Sample();
@@ -221,7 +221,7 @@ namespace TomorinTrial
             if(impactsChanged && now>=nextImpactUpload)
             {
                 impacts.SetPixelData(drops,0);impacts.Apply(false);
-                nextImpactUpload=now+(Application.isMobilePlatform?1f/30:1f/60);
+                nextImpactUpload=now+(TrialGraphicsBudget.Performance?1f/24:1f/60);
                 impactsChanged=false;
             }
         }

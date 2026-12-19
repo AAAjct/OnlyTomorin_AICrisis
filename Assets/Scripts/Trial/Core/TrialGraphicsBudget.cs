@@ -11,6 +11,8 @@ namespace TomorinTrial
         UniversalRenderPipelineAsset original,runtime;
         RenderPipelineAsset previousQualityPipeline;
         public static bool Performance=>Application.isMobilePlatform;
+        float scaleLimit,sampleTime;
+        int frames,stableSeconds;
         static bool HighRefresh=>TrialPreferences.MobileFrameRate is 0 or >=120;
         public static float EffectDensity=>Performance?.55f:.8f;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -21,7 +23,8 @@ namespace TomorinTrial
             previousQualityPipeline=QualitySettings.renderPipeline;
             runtime=Instantiate(original);runtime.name=original.name+" (runtime budget)";
             // Bound the 3D pixel cost on high-DPI phones without scaling the overlay UI.
-            runtime.renderScale=Performance?Mathf.Min(.75f,720f/Mathf.Max(1,Mathf.Min(Screen.width,Screen.height))):1;
+            scaleLimit=Performance?Mathf.Min(.75f,720f/Mathf.Max(1,Mathf.Min(Screen.width,Screen.height))):1;
+            runtime.renderScale=scaleLimit;
             if(Performance)runtime.msaaSampleCount=1;
             runtime.shadowDepthBias=Mathf.Max(.65f,runtime.shadowDepthBias);
             runtime.cascadeBorder=.2f;
@@ -41,6 +44,26 @@ namespace TomorinTrial
         }
         void OnEnable(){SceneManager.sceneLoaded+=SceneLoaded;}
         void OnDisable(){SceneManager.sceneLoaded-=SceneLoaded;}
+        void Update()
+        {
+            if(!runtime || !Application.isMobilePlatform)return;
+            if(Application.targetFrameRate!=60 || !Application.isFocused || Time.timeScale==0)
+            {
+                sampleTime=0;frames=stableSeconds=0;
+                return;
+            }
+            // Ignore isolated loading stalls. Restore detail slowly to avoid repeated buffer reallocations.
+            sampleTime+=Mathf.Min(Time.unscaledDeltaTime,.05f);
+            frames++;
+            if(sampleTime<1)return;
+            float fps=frames/sampleTime;
+            sampleTime=0;frames=0;
+            stableSeconds=fps>=59?stableSeconds+1:0;
+            if(fps>=57 && stableSeconds<8)return;
+            float scale=Mathf.Clamp(runtime.renderScale+scaleLimit*(fps<57?-.1f:.1f),scaleLimit*.7f,scaleLimit);
+            if(!Mathf.Approximately(runtime.renderScale,scale))runtime.renderScale=scale;
+            stableSeconds=0;
+        }
         void SceneLoaded(Scene scene,LoadSceneMode mode){ApplySceneEffects();}
         void ApplySceneEffects()
         {

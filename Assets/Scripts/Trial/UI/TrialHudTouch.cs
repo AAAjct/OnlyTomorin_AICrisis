@@ -12,7 +12,7 @@ namespace TomorinTrial
         {
             if(!Application.isMobilePlatform && !force)return;
             if(touchRoot)return;
-            canvas.GetComponent<UnityEngine.UI.CanvasScaler>().matchWidthOrHeight=1;
+            canvas.GetComponent<UnityEngine.UI.CanvasScaler>().screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
             touchRoot=Panel("Mobile safe area",root,Vector2.zero,Vector2.zero,Vector2.zero,Color.clear);
             touchRoot.pivot=new Vector2(.5f,.5f);
             touchControls=Panel("Touch gameplay",touchRoot,Vector2.zero,Vector2.zero,Vector2.zero,Color.clear).gameObject;
@@ -47,26 +47,26 @@ namespace TomorinTrial
                 control.Action=action;
                 return control;
             }
-            ActionButton("轻击",0,1,-165,183,186);
-            ActionButton("重击",1,2,-206,365,146);
-            ActionButton("闪避",2,4,-346,112,146);
-            ActionButton("格挡",3,0,-360,270,134).Guard=true;
-            ActionButton("跳跃",4,64,-73,342,108);
-            ActionButton("锁定",5,16,-92,486,108);
-            var potion=ActionButton("药瓶",6,8,112,416,118);
+            ActionButton("轻击",0,1,-160,182,194);
+            ActionButton("重击",1,2,-260,373,158);
+            ActionButton("闪避",2,4,-360,132,166);
+            ActionButton("格挡",3,0,-430,318,152).Guard=true;
+            if(TrialBindings.JumpEnabled)ActionButton("跳跃",4,64,-259,529,108);
+            ActionButton("锁定",5,16,-98,569,118);
+            var potion=ActionButton("药瓶",6,8,-98,407,136);
             flaskText.rectTransform.SetParent(potion.transform,false);
             flaskText.rectTransform.anchorMin=flaskText.rectTransform.anchorMax=Vector2.one;
-            flaskText.rectTransform.anchoredPosition=new Vector2(-38,-74);flaskText.rectTransform.sizeDelta=new Vector2(34,34);
-            flaskText.fontSize=24;flaskText.color=ivory;
+            flaskText.rectTransform.anchoredPosition=new Vector2(-44,-86);flaskText.rectTransform.sizeDelta=new Vector2(40,40);
+            flaskText.fontSize=28;flaskText.color=ivory;
             var pause=BindTouch(Disc("暂停",touchRoot,Vector2.one,new Vector2(-73,-69),88,7));
             pause.Action=128;touchMenu=pause.gameObject;
             skillStrip.SetActive(false);
             potionSlot.gameObject.SetActive(false);
             var vitals=(RectTransform)stats.transform;
             vitals.SetParent(touchRoot,false);
-            vitals.anchorMin=vitals.anchorMax=Vector2.zero;
-            var flask=(RectTransform)potion.transform;
-            vitals.anchoredPosition=flask.anchoredPosition+new Vector2(-flask.rect.width*.5f-79,flask.rect.height*.5f+(game.IsEndless?166:104));
+            vitals.anchorMin=vitals.anchorMax=Vector2.up;
+            vitals.localScale=Vector3.one*1.35f;
+            vitals.anchoredPosition=new Vector2(-70,-82);
             bossPanel.SetParent(touchRoot,false);
             bossPanel.anchorMin=bossPanel.anchorMax=new Vector2(.5f,1);
             bossPanel.anchoredPosition=new Vector2(-440,-38);
@@ -87,7 +87,7 @@ namespace TomorinTrial
                 touchRoot.anchorMax=new Vector2(safeArea.xMax/Screen.width,safeArea.yMax/Screen.height);
                 touchRoot.offsetMin=touchRoot.offsetMax=Vector2.zero;
             }
-            bool playing=game.Mode==TrialMode.Playing && game.Player.Alive && !game.Player.ChoosingBoon;
+            bool playing=game.Mode==TrialMode.Playing && game.Player.Alive && !game.Player.ChoosingBoon && !game.Finishing;
             if(touchControls.activeSelf!=playing){touchControls.SetActive(playing);game.Input.ClearTouch();}
             if(touchMenu.activeSelf!=playing)touchMenu.SetActive(playing);
         }

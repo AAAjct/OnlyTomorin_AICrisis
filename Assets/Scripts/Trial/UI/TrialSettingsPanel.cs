@@ -94,7 +94,7 @@ namespace TomorinTrial
             int row=0;
             foreach(var entry in bindings)
             {
-                float y=row++*rowHeight;Label(entry.Label,content,0,y,138,30,18,CyberMenu.White);
+                float y=row++*rowHeight;Label(entry.Label,content,0,y,138,30,18,entry.Enabled?CyberMenu.White:CyberMenu.Muted);
                 for(int slot=0;slot<3;slot++)
                 {
                     int captured=slot;float x=148+slot*136;float width=slot==2?254:124;
@@ -104,6 +104,12 @@ namespace TomorinTrial
                         continue;
                     }
                     UnityEngine.UI.Button button=null;button=Button("Bind "+entry.Id+" "+slot,content,x,y,width,30,"",()=>BeginRebind(entry,captured,button));
+                    if(!entry.Enabled)
+                    {
+                        button.interactable=false;
+                        button.navigation=new Navigation{mode=Navigation.Mode.None};
+                        navigation.Remove(button);
+                    }
                     bindingLabels.Add((entry,slot,button.GetComponentInChildren<Text>()));
                 }
             }
@@ -301,6 +307,7 @@ namespace TomorinTrial
             foreach(var (entry,slot,label) in bindingLabels)
             {
                 label.text=BindingCaption(entry,slot);
+                if(!entry.Enabled){label.color=CyberMenu.Muted;continue;}
                 label.color=CyberMenu.White;
                 var path=TrialBindings.Path(entry,slot);
                 if(string.IsNullOrEmpty(path))continue;
@@ -310,7 +317,7 @@ namespace TomorinTrial
         }
         public void BeginRebind(TrialBindings.Entry entry,int slot,UnityEngine.UI.Button button)
         {
-            if(rebinding)return;pendingEntry=entry;pendingSlot=slot;captureButton=button;rebinding=true;armFrame=Time.frameCount+1;captureDeadline=Time.unscaledTime+12;
+            if(rebinding || !entry.Enabled)return;pendingEntry=entry;pendingSlot=slot;captureButton=button;rebinding=true;armFrame=Time.frameCount+1;captureDeadline=Time.unscaledTime+12;
             foreach(var item in navigation)item.interactable=false;
             captureButton.GetComponentInChildren<UnityEngine.UI.Text>().color=CyberMenu.Cyan;
         }

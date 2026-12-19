@@ -9,7 +9,7 @@ namespace TomorinTrial
         internal bool HumanPhase=>QuayPhase>1;
         TrialQuayPose axe,sword;
         TrialQuayPose DuelPose=>QuayPhase==2?axe:sword;
-        enum Exchange { Approach, Guard, Parry, Feint, Strike, Open, Withdraw, Reposition, Sidestep, TurnBack, Bind, Throw }
+        enum Exchange { Approach, Guard, Parry, Feint, Strike, Open, Withdraw, Reposition, Sidestep, TurnBack, Bind, Throw, Retreat }
         Exchange exchange;
         float elapsed,interval,delay,closeTime,exitRange;
         DuelResponse response;
@@ -18,7 +18,7 @@ namespace TomorinTrial
         Vector3 duelVelocity;
         bool launched;
         float flight,airTime;
-        float QuayPostureLimit=>QuayPhase==3?855:QuayPhase==2?720:QuayFishPosture;
+        float QuayPostureLimit=>QuayPhase==3?990:QuayPhase==2?840:QuayFishPosture;
         const float StageSwap=.68f,StageEnd=1.56f;
         float stageTime=-1;
         internal bool ChangingStage=>stageTime>=0;
@@ -58,6 +58,7 @@ namespace TomorinTrial
 
         void TickQuayDeath(float dt)
         {
+            ClearKnives();
             float before=Progress;
             ActionTime+=dt;
             float t=Progress;
@@ -71,15 +72,58 @@ namespace TomorinTrial
         }
 
         public enum DuelMove { Sweep, Rise, Drive, Wheel, Drop, Leap, Kick, Low, Slide, Riposte, Cascade, Cross, BackCut, FlankRise, ReturnThrust,
-            Elbow, Knee, Uppercut, Reap, Hook, Roundhouse, Heel, Fake, Knife, StepAside, StepBack, Recover }
+            Elbow, Knee, Uppercut, Reap, Hook, Roundhouse, Heel, Fake, Knife, StepAside, StepBack, Recover,
+            YieldRise, PressLow, YieldRiposte, PressChop }
         DuelMove move;
         int beat,round;
         bool counter,contact,deflected,missed;
         int axeLimit;
         int ChainLength=>QuayPhase==3?swordLimit:axeLimit;
-        DuelMove lastAxe;
+        DuelMove lastAxe,lastAxeReturn;
         internal static bool BodyStrike(DuelMove cut)=>cut is DuelMove.Kick or DuelMove.Knee or DuelMove.Elbow or
             DuelMove.Uppercut or DuelMove.Reap or DuelMove.Hook or DuelMove.Roundhouse or DuelMove.Heel;
+
+        float lightWindow,retreatWindow,pursuit,idleTime;
+        Vector3 lightPosition,retreatAxis;
+        internal bool PunishRetreat=>pursuit>0 || idleTime>=1.6f;
+
+        // Measure the player's own retreat. A sidestep or the boss backing away doesn't count.
+        void ReadRetreat(TrialPlayer player,float dt)
+        {
+            // Guard, hesitation and interrupted starts must not reset the time to the next attack.
+            if(Vulnerable || player.Down || !player.Alive ||
+                (HumanPhase?exchange==Exchange.Strike && swing>=.58f || exchange==Exchange.Throw && launched:
+                    Boss.Skill!=DeepFishSkill.None && !Boss.WindingUp))
+                idleTime=0;
+            else if(game.GateOpen)idleTime+=dt;
+            pursuit-=dt;
+            retreatWindow-=dt;
+            lightWindow-=dt;
+            if(player.Down || player.Action==FighterAction.Stagger){lightWindow=0;return;}
+            var position=player.transform.position;
+            if(TrialDuelRead.IsBasicLight(player))
+            {
+                var offset=Vector3.ProjectOnPlane(position-transform.position,Vector3.up);
+                if(offset.magnitude>(HumanPhase?3.6f:5.2f))return;
+                lightPosition=position;
+                retreatAxis=offset.normalized;
+                lightWindow=1.15f;
+            }
+            else if(lightWindow>0 && Vector3.Dot(position-lightPosition,retreatAxis)>1.65f)
+            {
+                lightWindow=0;
+                if(retreatWindow>0)pursuit=5;
+                retreatWindow=7;
+            }
+        }
+
+        bool KeepsDuelMove(TrialFighter attacker)
+        {
+            if(attacker is TrialPlayer player && player.Combo!=TrialPlayer.GuardCleave && TrialDuelRead.IsBasicLight(player) &&
+                (exchange==Exchange.Throw && committed || PunishRetreat && exchange is Exchange.Strike or Exchange.Throw or Exchange.Feint or Exchange.Approach))
+                return true;
+            return !AxeOpening && !SwordInterruptible && (exchange==Exchange.Strike || flight>0 || flinchCooldown>0);
+        }
 
         bool closeExchange;
         float respite,restReady;
@@ -87,6 +131,7 @@ namespace TomorinTrial
         // Re-arm only by returning to melee. Running along the boundary cannot stall the fight.
         internal bool GiveSpace(float distance,float dt)
         {
+            if(PunishRetreat){respite=0;closeExchange=false;return false;}
             respite-=dt;
             float near=HumanPhase?3.6f:5.2f;
             if(distance<near)
@@ -194,7 +239,7 @@ namespace TomorinTrial
         // player will have recovered well before even the fastest follow-up.
         bool CanContinue(TrialPlayer player)=>!player.Down && player.Alive &&
             (player.Action!=FighterAction.Stagger || player.ActionDuration-player.ActionTime<=.25f);
-        bool Pursuing=>response is DuelResponse.Heal or DuelResponse.Rush;
+        bool Pursuing=>PunishRetreat || response is DuelResponse.Heal or DuelResponse.Rush;
         const float DriveRange=5.6f;
 
         internal void PrepareStages()
@@ -213,12 +258,42 @@ namespace TomorinTrial
 
         internal void TestStage(int stage)
         {
-            if(stage==QuayPhase)return;
+            if(stage==QuayPhase && !ChangingStage)return;
             stageTime=-1;
             SingleMove=false;
-            Health=stage==1?MaxHealth:stage==2?8000:5000;
-            if(stage==1)Boss.ResetBoss();
+            Health=stage==1?MaxHealth:stage==2?QuayAxeHealth:5000;
+            if(stage==1){Boss.ResetBoss();Boss.OpenQuay();}
             SetStage(stage);
+            if(HumanPhase)Visual.localPosition=Vector3.zero;
+        }
+
+        internal bool DuelMoveActive=>exchange is Exchange.Strike or Exchange.Feint or Exchange.Throw or Exchange.Reposition or
+            Exchange.Sidestep or Exchange.Withdraw or Exchange.Bind or Exchange.TurnBack or Exchange.Retreat || flight>0 || knives.Count>0;
+
+        void TestDuelMove(DuelMove next)
+        {
+            ClearKnives();
+            flight=airTime=verticalSpeed=swing=delay=0;
+            duelVelocity=Vector3.zero;
+            contact=deflected=missed=launched=counter=embedded=hook=split=false;
+            beat=0;
+            EnterExchange(Exchange.Approach,0);
+            var line=Vector3.ProjectOnPlane(game.CombatTarget.transform.position-transform.position,Vector3.up);
+            if(line.sqrMagnitude>.001f)transform.forward=line;
+            if(SpacingCut(next))StartSpacing(next);
+            else if(QuayPhase==2)
+            {
+                if(next==DuelMove.Cascade)StartCascade(true);
+                else {AxeCut(next,false);axeLimit=1;}
+            }
+            else if(next==DuelMove.Knife)StartThrow(practice:true);
+            else if(next==DuelMove.Fake)EnterExchange(Exchange.Feint,.54f);
+            else if(next is DuelMove.StepAside or DuelMove.StepBack)
+            {
+                move=next;
+                SwordStep(line.magnitude,next==DuelMove.StepBack);
+            }
+            else SwordCut(next,1,practice:true);
         }
 
         void SetStage(int stage)
@@ -227,7 +302,7 @@ namespace TomorinTrial
             if(stage==1)stageTime=-1;
             QuayPhase=stage;
             closeExchange=false;
-            respite=restReady=0;
+            respite=restReady=lightWindow=retreatWindow=pursuit=idleTime=0;
             LoadPhaseTree();
             PostureLimit=QuayPostureLimit;
             embedded=hook=split=finishedBreak=contact=deflected=Guarding=false;
@@ -240,9 +315,10 @@ namespace TomorinTrial
             renderers=Visual.GetComponentsInChildren<Renderer>(true);
             flank=1;move=DuelMove.Sweep;launched=boundReturn=false;duelVelocity=Vector3.zero;
             flight=airTime=flinchCooldown=turnReady=knifeReady=0;
-            knives.Clear();
-            round=beat=0;axeLimit=3;bodyReady=cascadeReady=0;lastBody=DuelMove.Sweep;lastAxe=DuelMove.Drop;
-            elapsed=closeTime=disengageReady=0;
+            ClearKnives();
+            round=beat=0;axeLimit=3;bodyReady=cascadeReady=0;lastBody=DuelMove.Sweep;lastAxe=lastAxeReturn=DuelMove.Drop;
+            elapsed=closeTime=disengageReady=spacingReady=0;
+            lastSpacing=DuelMove.Recover;
             exchange=Exchange.Approach;
             if(stage==1 && !Awakened)return;
 
@@ -284,11 +360,22 @@ namespace TomorinTrial
             bool feint=exchange==Exchange.Feint;
             var moment=feint?QuayMoment.Feint:beat>0?QuayMoment.Follow:counter?QuayMoment.Reply:QuayMoment.Opening;
             var next=Decide(moment,distance);
-            if(exchange==Exchange.Sidestep && distance<DriveRange && !PlayerAtEdge && !Cornered)
+            if(moment==QuayMoment.Reply && read.RepeatingHeavy && CanUseBody(distance))
+                next=lastBody==DuelMove.Knee?DuelMove.Elbow:DuelMove.Knee;
+            else if(PunishRetreat && beat==0)
+                next=distance>3.3f?(lastAxe==DuelMove.Drive?DuelMove.Leap:DuelMove.Drive):
+                    lastAxe==DuelMove.Low?DuelMove.Sweep:DuelMove.Low;
+            else if(exchange==Exchange.Sidestep && distance<DriveRange && !PlayerAtEdge && !Cornered)
                 next=read.Circling || distance>4.3f?DuelMove.Wheel:read.EarlyDodge?DuelMove.Fake:
                     read.HoldingGuard && Time.time>=cascadeReady?DuelMove.Cascade:DuelMove.Low;
             else if(moment==QuayMoment.Opening && next==DuelMove.Drive && lastAxe==next)
                 next=distance>4.4f?DuelMove.Leap:read.Circling?DuelMove.Wheel:DuelMove.Low;
+            AxeCut(next,feint);
+        }
+
+        void AxeCut(DuelMove next,bool feint)
+        {
+            var read=Boss.SwordRead;
             if(next==DuelMove.Fake){EnterExchange(Exchange.Feint,.52f);return;}
             if(next==DuelMove.Cascade){StartCascade();return;}
             move=next;
@@ -316,8 +403,10 @@ namespace TomorinTrial
 
         float cascadeReady;
 
-        void StartCascade()
+        bool practiceCascade;
+        void StartCascade(bool practice=false)
         {
+            practiceCascade=practice;
             move=lastAxe=DuelMove.Cascade;
             axeLimit=3;
             delay=swing=0;
@@ -335,9 +424,15 @@ namespace TomorinTrial
 
         void FinishBeat(float distance)
         {
+            if(move==DuelMove.Cascade && practiceCascade && !LastBeat && !deflected)
+            {
+                beat++;
+                StartCascade(true);
+                return;
+            }
             embedded=missed && !deflected && move is DuelMove.Leap or DuelMove.Drop;
             var player=game.CombatTarget;
-            if(missed && !deflected && beat==0 && move==DuelMove.Drive && distance<3.6f &&
+            if(missed && !deflected && beat==0 && !LastBeat && move==DuelMove.Drive && distance<3.6f &&
                 !Cornered && !PlayerAtEdge && CanContinue(player) && (Boss.SwordRead.Circling || Random.value<.42f))
             {
                 beat=1;axeLimit=2;
@@ -347,6 +442,8 @@ namespace TomorinTrial
                 EnterExchange(Exchange.Strike,.98f);
                 return;
             }
+            if(!LastBeat && !missed && !deflected && !ReturningBlade && move!=DuelMove.Cascade &&
+                TryAxeEvade(player,distance))return;
             if(!LastBeat && !missed && !deflected && !PlayerAtEdge && CanContinue(player) &&
                 distance<(move==DuelMove.Cascade?3.55f:DriveRange) && Vector3.Dot(transform.forward,(player.transform.position-transform.position).normalized)>.45f)
             {
@@ -406,17 +503,19 @@ namespace TomorinTrial
         internal bool CrossWeapons(TrialPlayer player,TrialStrike edge)
         {
             if(!game.GateOpen || ChangingStage || Vulnerable || Flinching || exchange!=Exchange.Strike ||
-                deflected || contact || swing<.16f || Vector3.Dot(transform.forward,player.transform.position-transform.position)<0)return false;
+                deflected || contact || swing<.42f || Vector3.Dot(transform.forward,player.transform.position-transform.position)<0)return false;
             if(BodyStrike(move) || swing>.86f)return false;
-            bool intercept=player.Action==FighterAction.Heavy && player.Combo==15 && !player.WeakHeavy;
             bool axeHead=QuayPhase==2 && move is DuelMove.Drop or DuelMove.Leap;
-            if((axeHead && swing>.55f) || (swing<.48f && !intercept))return false;
+            if(axeHead && swing>.55f)return false;
             if(!CrossesBlade(edge,DuelPose.Handle,DuelPose.Tip,out var point) &&
                 (QuayPhase!=2 || !CrossesBlade(edge,DuelPose.Tip,DuelPose.Edge,out point)))return false;
+            bool intercept=swing<=.72f && player.TryIntercept();
+            if(!intercept && swing<.48f)return false;
             game.Effects.QuayClash(point,transform.right,true);
             game.Effects.Sound("bladeContact",point,1);
-            // A routine light clash cannot restart the windup of a guard reply.
-            if(counter && TrialDuelRead.IsBasicLight(player) && player.Combo!=TrialPlayer.GuardCleave)
+            // A mistimed cut rebounds without cancelling the incoming reply.
+            if(!intercept && player.Combo!=TrialPlayer.GuardCleave && (BraceDuelStrike(player) ||
+                (counter || PunishRetreat) && TrialDuelRead.IsBasicLight(player)))
             {
                 player.TerraceBladeBounced(-player.transform.forward,.14f);
                 HoldCombat(.04f);player.HoldCombat(.04f);
@@ -425,7 +524,6 @@ namespace TomorinTrial
             contact=true;
             if(intercept || QuayPhase==2 && !axeHead && (player.transform.position-transform.position).sqrMagnitude<1.6f)
             {
-                Posture+=50;
                 DuelParry(true);
                 if(split)game.Effects.SplitTide(transform.position,Quaternion.AngleAxis(42*flank,Vector3.up)*transform.forward,3);
             }
@@ -462,18 +560,37 @@ namespace TomorinTrial
             return strike.Hits(player) && !player.Down;
         }
 
+        bool BraceDuelStrike(TrialFighter attacker)
+        {
+            if(exchange!=Exchange.Strike || AxeOpening || SwordInterruptible || deflected || contact ||
+                attacker is not TrialPlayer player || player.Combo==TrialPlayer.GuardCleave)return false;
+            var read=Boss.SwordRead;
+            return TrialDuelRead.IsBasicLight(player) && read.RepeatingLight ||
+                player.Action==FighterAction.Heavy && read.RepeatingHeavy;
+        }
+
         bool GuardStrike(TrialFighter attacker)
         {
             if(Flinching || flight>0 || !game.GateOpen || Vulnerable || attacker is not TrialPlayer player ||
-                player.Combo==TrialPlayer.GuardCleave || player.Action!=FighterAction.Light || Vector3.Dot(transform.forward,player.transform.position-transform.position)<0)return false;
+                player.Combo==TrialPlayer.GuardCleave || Vector3.Dot(transform.forward,player.transform.position-transform.position)<0)return false;
+            bool heavy=player.Action==FighterAction.Heavy && TrialPlayer.GroundHeavy(player.Combo);
+            // Cover one frontal pursuit hit after raising the weapon. The exit step stays exposed.
+            bool cover=exchange==Exchange.Retreat && YieldFirst && !blockedCut && elapsed>=.12f &&
+                Vector3.Dot(transform.forward,(player.transform.position-transform.position).normalized)>.66f;
+            if(heavy && !cover)
+            {
+                if(exchange!=Exchange.Guard && !(showingGuard && Boss.SwordRead.RepeatingHeavy))return false;
+            }
+            else if(!heavy && player.Action!=FighterAction.Light || PunishRetreat && exchange==Exchange.Approach)return false;
             if(SwordInterruptible || AxeOpening || exchange is Exchange.Bind or Exchange.TurnBack or Exchange.Parry or Exchange.Reposition or Exchange.Open)return false;
             if(exchange is Exchange.Withdraw or Exchange.Feint or Exchange.Sidestep or Exchange.Throw)return false;
-            if(exchange==Exchange.Strike && (counter || beat>0 || deflected || elapsed>Mathf.Min(.18f,interval*.42f) ||
+            if(exchange==Exchange.Retreat && !cover)return false;
+            if(exchange==Exchange.Strike && (PunishRetreat || counter || beat>0 || deflected || elapsed>Mathf.Min(.18f,interval*.42f) ||
                 (QuayPhase==3?committed || split:launched)))return false;
-            bool bounce=exchange==Exchange.Guard;
+            bool bounce=heavy || cover || exchange==Exchange.Guard;
             var point=BladeContact(player);
             game.Effects.QuayClash(point,transform.right,bounce);
-            Posture=bounce?Mathf.Max(0,Posture-36):Posture+17;
+            Posture=heavy?Posture+(player.WeakHeavy?3:18):bounce?Mathf.Max(0,Posture-36):Posture+17;
             game.Effects.Sound(bounce?"bladeContact":"block",point,bounce?1.09f:.82f);
             float pause=bounce?.074f:.033f;
             HoldCombat(pause);player.HoldCombat(pause);
@@ -482,6 +599,7 @@ namespace TomorinTrial
             if(bounce)
             {
                 player.TerraceBladeBounced((player.transform.position-transform.position).normalized);
+                if(cover){blockedCut=true;return true;}
                 // Let the player recover from the .24s bounce in time to defend the reply.
                 EnterExchange(Exchange.Parry,.22f);
             }
@@ -531,7 +649,7 @@ namespace TomorinTrial
             float side=Vector3.Dot(away,transform.right);
             if(Mathf.Abs(side)>.18f)flank=side>0?1:-1;
             flinchCooldown=hard?1.15f:.93f;
-            if(AxeOpening || exchange is Exchange.Bind or Exchange.TurnBack or Exchange.Throw)
+            if(AxeOpening || exchange is Exchange.Bind or Exchange.TurnBack or Exchange.Throw or Exchange.Retreat)
             {
                 EnterExchange(Exchange.Open,.82f);
                 game.Effects.SurfaceSplash(transform.position,away,.6f,9);
@@ -565,6 +683,119 @@ namespace TomorinTrial
             motor.Move(next-position);
         }
 
+        void MoveFootwork(Vector3 delta,float dt)
+        {
+            // The arena clamp and controller can stop a requested step.
+            var start=transform.position;
+            if(delta.sqrMagnitude>0)MoveDuel(delta);
+            var travel=transform.position-start;
+            travel.y=0;
+            float motion=dt>0?Mathf.Clamp01(travel.magnitude/(5*dt)):0;
+            MoveBlend=motion<.12f?0:Mathf.MoveTowards(MoveBlend,motion,dt*7);
+        }
+
+        float spacingReady;
+        DuelMove lastSpacing;
+        static bool SpacingCut(DuelMove cut)=>cut is DuelMove.YieldRise or DuelMove.PressLow or DuelMove.YieldRiposte or DuelMove.PressChop;
+        bool YieldFirst=>move is DuelMove.YieldRise or DuelMove.YieldRiposte;
+
+        void StartSpacing(DuelMove next)
+        {
+            move=lastSpacing=next;
+            beat=0;
+            if(QuayPhase==2)axeLimit=1;else swordLimit=1;
+            closeTime=swing=0;
+            counter=hook=split=launched=committed=contact=deflected=missed=blockedCut=false;
+            divingThrust=boundReturn=landingReply=false;
+            duelVelocity=Vector3.zero;
+            spacingReady=Time.time+5.5f;
+            if(YieldFirst)EnterExchange(Exchange.Retreat,.38f);
+            else EnterExchange(Exchange.Strike,QuayPhase==2?1.08f:1.02f);
+        }
+
+        void TickSpacing(TrialPlayer player,Vector3 dir,float dt)
+        {
+            bool axe=QuayPhase==2;
+            float t=Mathf.Clamp01(elapsed/interval);
+            if(exchange==Exchange.Retreat)
+            {
+                // A half stride ends left foot forward. Two steps disengage after a cut.
+                float travel=(axe?.41f:.72f)*(YieldFirst?1:2);
+                float phase=Mathf.SmoothStep(0,1,t);
+                float step=phase-Mathf.SmoothStep(0,1,(elapsed-dt)/interval);
+                MoveDuel(-transform.forward*(travel*step));
+                DuelPose.Retreat(phase,YieldFirst,dt);
+                if(t<1)return;
+                if(YieldFirst && CanContinue(player) && Vector3.Dot(transform.forward,dir)>.62f)
+                    EnterExchange(Exchange.Strike,axe?.84f:.78f);
+                else EnterExchange(Exchange.Open,.42f);
+                return;
+            }
+
+            // Transfer weight over the planted left foot. The right foot passes it before impact.
+            float before=swing;
+            swing=t;
+            var support=DuelPose.LeftAnkle;
+            var hand=DuelPose.Handle;
+            var edge=DuelPose.Edge;
+            if(t<.38f)BossFace(dir,165,dt);
+            if(before<.44f && t>=.44f)game.Effects.Sound("bossBlade",transform.position,axe?.84f:1.04f);
+            DuelPose.Pose(0,0,t,false,false,dt,move);
+            if(t<.68f)
+            {
+                var stride=Vector3.ProjectOnPlane(support-DuelPose.LeftAnkle,Vector3.up);
+                MoveDuel(Vector3.ClampMagnitude(stride,3.4f*dt));
+            }
+            if(!contact && before<.86f && t>=(axe?.59f:.68f) &&
+                (move!=DuelMove.PressLow || player.OverlapsAttackHeight(transform.position.y,transform.position.y+.72f)) &&
+                SweptHit(player,hand,edge))
+            {
+                contact=true;
+                missed=player.Invulnerable;
+                player.ReceiveHit(this,axe?23:31,axe?31:20);
+            }
+            if(deflected || t<1 || exchange!=Exchange.Strike)return;
+            missed|=!contact;
+            if(!YieldFirst && !Cornered && !Boss.SwordRead.Kiting)EnterExchange(Exchange.Retreat,.72f);
+            else EnterExchange(Exchange.Open,missed?1.02f:.72f);
+        }
+
+        bool TryAxeEvade(TrialPlayer player,float distance)
+        {
+            var read=Boss.SwordRead;
+            if(SingleMove || flight>0 || Time.time<disengageReady || distance>3.25f || player.Down ||
+                read.Healing || read.Kiting || PunishRetreat)return false;
+            bool swingIncoming=player.Action is FighterAction.Light or FighterAction.Heavy &&
+                player.ActionTime>.045f && player.Progress<.67f;
+            if(!swingIncoming && !(closeTime>.6f && (read.RepeatingLight || read.RepeatingHeavy)))return false;
+            BreakAway(DuelMove.Recover);
+            return true;
+        }
+
+        void BreakAway(DuelMove plan)
+        {
+            beat=0;
+            closeTime=0;
+            flank=-flank;
+            bool axeStep=QuayPhase==2;
+            disengageReady=Time.time+(axeStep?2.35f:4.5f);
+            move=plan;
+            exitRange=plan==DuelMove.Knife?6.6f:5.4f;
+            if(axeStep)
+            {
+                // Pick the open diagonal once. A late chase can cut off the landing.
+                var inward=new Vector3(0,0,-159)-transform.position;
+                if(Mathf.Abs(transform.position.x)>17 || Mathf.Abs(inward.z)>8)
+                    flank=Vector3.Dot(transform.right,inward)>0?1:-1;
+                bool wide=lastAxeReturn is DuelMove.Low or DuelMove.Drop;
+                swordStep=transform.right*(flank*(wide?2.45f:3.95f))-transform.forward*(wide?4.45f:2.55f);
+                if(Cornered && Vector3.Dot(swordStep,inward)<0)swordStep=transform.right*(flank*3.4f);
+            }
+            EnterExchange(Exchange.Reposition,axeStep?.57f:plan==DuelMove.Knife?.68f:.63f);
+            Begin(FighterAction.Dodge,interval);
+            game.Effects.SurfaceSplash(transform.position,-transform.forward,.52f,10);
+        }
+
         void Regroup(float distance,bool stoodUp)
         {
             // Keep the punish window intact. Only change lines after recovery.
@@ -572,19 +803,15 @@ namespace TomorinTrial
             bool pivot=!stoodUp && move is DuelMove.Drive or DuelMove.Slide or DuelMove.Leap or DuelMove.Cross;
             bool leave=stoodUp || Cornered || closeTime>1.1f && (QuayPhase==3 || round%3==0) ||
                 deflected && read.RepeatingParry && (!pivot || Random.value<.55f);
-            bool pressed=distance<3.5f && !game.CombatTarget.Down &&
-                (closeTime>1.1f || read.LightPressure || response==DuelResponse.Counter);
-            if(pressed && !Pursuing && Time.time>=disengageReady && (QuayPhase==2 || Cornered) &&
-                (Cornered || read.RepeatingLight || read.RepeatingParry))
+            bool pressure=read.RepeatingHeavy || read.RepeatingLight;
+            bool guard=read.HoldingGuard || read.RepeatingParry;
+            bool pressed=distance<3.8f && !game.CombatTarget.Down &&
+                (closeTime>1.1f || read.LightPressure || pressure || guard);
+            if(pressed && CanContinue(game.CombatTarget) && !read.Kiting && !read.Healing &&
+                Time.time>=disengageReady && (Cornered || pressure || guard))
             {
-                beat=0;
-                disengageReady=Time.time+4.5f;
-                closeTime=0;
-                flank=-flank;
-                exitRange=5.6f;
-                EnterExchange(Exchange.Reposition,.57f);
-                Begin(FighterAction.Dodge,interval);
-                game.Effects.SurfaceSplash(transform.position,-transform.forward,.52f,10);
+                BreakAway(QuayPhase==3 && !Cornered && Time.time>=knifeReady?
+                    DuelMove.Knife:DuelMove.Recover);
                 return;
             }
             if(QuayPhase==3)
@@ -618,6 +845,34 @@ namespace TomorinTrial
         {
             var right=Vector3.Cross(Vector3.up,dir);
             float t=Mathf.Clamp01(elapsed/interval);
+            if(QuayPhase==2 && Action==FighterAction.Dodge)
+            {
+                // Compress, push off, then brake before loading the counter.
+                float before=(elapsed-dt)/interval;
+                if(before<.16f && t>=.16f)
+                {
+                    airTime=0;flight=.36f;verticalSpeed=12*flight;
+                }
+                float step=Mathf.SmoothStep(0,1,(t-.05f)/.86f)-Mathf.SmoothStep(0,1,(before-.05f)/.86f);
+                MoveDuel(swordStep*step);
+                BossFace(dir,385,dt);
+                DuelPose.AxeEvade(t,flank,dt);
+                if(t<1)return;
+                duelVelocity=Vector3.zero;
+                if(distance>8.6f || !CanContinue(game.CombatTarget) || Vector3.Dot(transform.forward,dir)<.72f)
+                {EnterExchange(Exchange.Approach,.18f);return;}
+                round++;counter=true;
+                contact=deflected=launched=missed=false;
+                swing=0;
+                if(distance>4.6f)
+                    lastAxeReturn=lastAxeReturn is DuelMove.Leap or DuelMove.Wheel?DuelMove.Drive:DuelMove.Leap;
+                else
+                    lastAxeReturn=Boss.SwordRead.Circling || lastAxeReturn is DuelMove.Leap or DuelMove.Low?
+                        DuelMove.Wheel:DuelMove.Low;
+                AxeCut(lastAxeReturn,false);
+                axeLimit=1;
+                return;
+            }
             float back=Mathf.Clamp((exitRange-distance)*8,0,Action==FighterAction.Dodge?16:QuayPhase==2?10:12);
             float side=exitRange<4?7:5.5f;
             if(Cornered)
@@ -629,12 +884,21 @@ namespace TomorinTrial
             }
             BossFace(dir,540,dt);
             duelVelocity=(right*(flank*side)-dir*back)*Mathf.Sin(Mathf.PI*t);
-            MoveDuel(duelVelocity*dt);
-            MoveBlend=Mathf.MoveTowards(MoveBlend,Mathf.Clamp01(duelVelocity.magnitude/5),dt*9);
+            MoveFootwork(duelVelocity*dt,dt);
             DuelPose.Pose(-MoveBlend,0,0,false,false,dt);
             if(Action==FighterAction.Dodge)
             {
                 if(t<1)return;
+                if(CanContinue(game.CombatTarget) && Vector3.Dot(transform.forward,dir)>.75f)
+                {
+                    if(distance>=KnifeRange && distance<20 && Time.time>=knifeReady){StartThrow();return;}
+                    if(distance<5.8f)
+                    {
+                        SwordCut(distance<3?DuelMove.FlankRise:distance<5 && !PlayerAtEdge && !Cornered?
+                            DuelMove.Cross:DuelMove.Slide);
+                        return;
+                    }
+                }
                 EnterExchange(Exchange.Approach,.24f);
                 return;
             }
@@ -674,14 +938,33 @@ namespace TomorinTrial
             if(distance<3.6f)closeExchange=true;
             if(distance>3.6f)closeTime=0;
             else if(distance<2.8f && exchange!=Exchange.Reposition)closeTime+=dt;
-            if(stoodUp || exchange==Exchange.Open && !embedded && elapsed>=interval)
-                Regroup(distance,stoodUp);
+            if(SingleMove && exchange==Exchange.Open && knives.Count>0)return;
+            if(QuayPhase==2 && !stoodUp && (exchange==Exchange.Approach ||
+                exchange==Exchange.Open && !embedded && !deflected && !missed && elapsed>=.42f) &&
+                TryAxeEvade(player,distance))return;
+            bool recovered=exchange==Exchange.Open && !embedded && elapsed>=interval;
+            var read=Boss.SwordRead;
+            if(!stoodUp && (recovered || exchange==Exchange.Approach && elapsed>=interval) &&
+                distance<2.35f && Time.time>=spacingReady && !Cornered && !PlayerAtEdge && !PunishRetreat &&
+                !read.Kiting && !read.Healing && CanContinue(player) && Vector3.Dot(transform.forward,dir)>.86f)
+            {
+                var retreat=QuayPhase==2?DuelMove.YieldRise:DuelMove.YieldRiposte;
+                var press=QuayPhase==2?DuelMove.PressLow:DuelMove.PressChop;
+                bool crowded=distance<1.55f || read.LightPressure || read.Charging || read.RepeatingLight;
+                StartSpacing(distance<1.9f && (lastSpacing==press || crowded && lastSpacing!=retreat)?retreat:press);
+            }
+            else if(stoodUp || recovered)Regroup(distance,stoodUp);
+            if(exchange==Exchange.Retreat || exchange==Exchange.Strike && !deflected && SpacingCut(move))
+            {
+                TickSpacing(player,dir,dt);
+                return;
+            }
             if(exchange==Exchange.Approach && GiveSpace(distance,dt))
             {
                 BossFace(dir,240,dt);
                 duelVelocity=Vector3.MoveTowards(duelVelocity,transform.right*flank,dt*18);
-                MoveDuel(duelVelocity*dt);
-                DuelPose.Pose(.22f,0,0,false,false,dt);
+                MoveFootwork(duelVelocity*dt,dt);
+                DuelPose.Pose(MoveBlend,0,0,false,false,dt);
                 return;
             }
             if(exchange is Exchange.Withdraw or Exchange.Reposition or Exchange.Sidestep ||
@@ -689,14 +972,28 @@ namespace TomorinTrial
                 Posture=Mathf.Max(0,Posture-PostureLimit*.105f*dt);
             else if(exchange==Exchange.Guard && elapsed>.1f)
                 Posture=Mathf.Max(0,Posture-PostureLimit*.065f*dt);
+            if(PunishRetreat && flight<=0 && CanContinue(player) && exchange is Exchange.Approach or Exchange.Guard or Exchange.Parry)
+            {
+                float reach=QuayPhase==2?8.6f:Time.time>=knifeReady?20:7.2f;
+                if(distance<=reach && Vector3.Dot(transform.forward,dir)>.78f &&
+                    (exchange==Exchange.Approach || elapsed>=interval))
+                {
+                    beat=0;
+                    if(QuayPhase==2)StartExchange(true,distance);
+                    else if(distance>=KnifeRange && Time.time>=knifeReady)StartThrow();
+                    else SwordCut(distance>3?DuelMove.Drive:DuelMove.Riposte);
+                    return;
+                }
+            }
             if(exchange==Exchange.Throw){TickThrow(player,dir,dt);return;}
             if(exchange==Exchange.Reposition){Reposition(dir,distance,dt);return;}
             if(exchange==Exchange.Approach && !player.Down && CanContinue(player) && flight<=0 &&
                 Vector3.Dot(transform.forward,dir)>.82f &&
                 (Matches(QuayRead.Heal) && distance<=(QuayPhase==2?DriveRange:6.6f) ||
-                 QuayPhase==3 && distance>=5.8f && distance<=20 && Time.time>=knifeReady && (Boss.SwordRead.Kiting || distance>=7)))
+                 QuayPhase==3 && distance>=KnifeRange && distance<=20 && Time.time>=knifeReady))
             {
                 if(QuayPhase==2)StartExchange(false,distance);
+                else if(distance>=KnifeRange && Time.time>=knifeReady)StartThrow();
                 else SwordOpening(distance);
                 return;
             }
@@ -709,8 +1006,8 @@ namespace TomorinTrial
                 elapsed=0;BossFace(dir,480,dt);
                 if(Cornered)flank=Vector3.Dot(transform.right,new Vector3(0,0,-159)-transform.position)>0?1:-1;
                 duelVelocity=transform.right*(flank*3.6f)+dir*Mathf.Clamp((distance-4)*3,-4,8);
-                MoveDuel(duelVelocity*dt);
-                DuelPose.Pose(distance<4?-.7f:.7f,0,0,false,false,dt);
+                MoveFootwork(duelVelocity*dt,dt);
+                DuelPose.Pose(distance<4?-MoveBlend:MoveBlend,0,0,false,false,dt);
                 return;
             }
             if(exchange==Exchange.Strike && !deflected && BodyStrike(move))
@@ -723,9 +1020,9 @@ namespace TomorinTrial
             {
                 float t=Mathf.Clamp01(elapsed/interval);
                 float step=Mathf.SmoothStep(0,1,t)-Mathf.SmoothStep(0,1,(elapsed-dt)/interval);
-                MoveDuel(swordStep*step);
+                MoveFootwork(swordStep*step,dt);
                 BossFace(dir,440,dt);
-                DuelPose.Pose(1,0,0,false,false,dt);
+                DuelPose.Pose(MoveBlend,0,0,false,false,dt);
                 if(t>=1)
                 {
                     if(distance<DriveRange && CanContinue(player))StartExchange(false,distance);
@@ -776,16 +1073,17 @@ namespace TomorinTrial
                 airTime=0;
                 flight=gather+interval*.33f-elapsed;
                 verticalSpeed=12*flight;
-                var lead=Vector3.ClampMagnitude(player.PlanarVelocity*(Boss.SwordRead.Kiting?.55f:.32f),2.6f);
+                var lead=Vector3.ClampMagnitude(player.PlanarVelocity*(PunishRetreat || Boss.SwordRead.Kiting?.55f:.32f),2.6f);
                 duelVelocity=Vector3.ClampMagnitude((transform.forward*(distance-1.25f)+lead)/Mathf.Max(.01f,flight),13);
             }
             float speed=0,side=0;
             float previousSwing=swing;
             swing=p;
-            const float stop=1.25f;
+            bool retreatingCut=counter && beat==0 && move is DuelMove.Low or DuelMove.Wheel && !Cornered;
+            float stop=retreatingCut?2.15f:1.25f;
             if(exchange==Exchange.Approach)
             {
-                bool ready=(elapsed>=interval || Pursuing) && (!showingGuard || Boss.SwordRead.Charging);
+                bool ready=(elapsed>=interval || Pursuing) && (!showingGuard || PunishRetreat || Boss.SwordRead.Charging);
                 speed=Mathf.Clamp((distance-(ready?1.95f:2.45f))*2,-1,distance>6?9.4f:Pursuing?8:ready?6.4f:2.2f);
                 side=flank*(ready?1.6f*Mathf.Cos(elapsed*4):1.15f);
                 if(ready && flight<=0 && Vector3.Dot(transform.forward,dir)>.85f)
@@ -818,10 +1116,13 @@ namespace TomorinTrial
                 }
                 else if(!leap && !drive && distance<4)
                     side=flank*stride*(move==DuelMove.Low?2.6f:1.4f);
-                if(!leap && p<.76f && distance>stop && (!cascade || p>(beat==1?.08f:.32f)))
+                if(retreatingCut && p<.54f)
+                    speed=-Mathf.Clamp((4.65f-distance)*4,0,5.6f)*(1-Mathf.SmoothStep(0,1,(p-.36f)/.18f));
+                else if(!leap && p<.76f && distance>stop && (!cascade || p>(beat==1?.08f:.32f)))
                 {
-                    float pace=drive?22:13;
-                    speed=Mathf.Min((distance-stop)*14,pace*Mathf.SmoothStep(.45f,1,p/.36f));
+                    // Plant before charging. The first frame used to start at 45% dash speed.
+                    float pace=drive?22*Mathf.SmoothStep(0,1,(p-.25f)/.11f):13*Mathf.SmoothStep(.45f,1,p/.36f);
+                    speed=Mathf.Min((distance-stop)*14,pace);
                 }
             }
             else if(exchange is Exchange.Guard or Exchange.Parry)
@@ -830,7 +1131,7 @@ namespace TomorinTrial
                 speed=Mathf.Clamp((distance-stop)*5,0,7);
                 if(elapsed>=interval)
                 {
-                    if(player.Down || distance>DriveRange)EnterExchange(Exchange.Approach,.24f);
+                    if(player.Down || distance>(PunishRetreat?8.6f:DriveRange))EnterExchange(Exchange.Approach,.24f);
                     else StartExchange(true,distance);
                 }
             }
@@ -841,9 +1142,9 @@ namespace TomorinTrial
                 side=flank*(deflected?1.1f:.86f);
             }
             var desired=(attacking?transform.forward:dir)*speed+Vector3.Cross(Vector3.up,dir)*side;
-            if(flight<=0)duelVelocity=Vector3.Lerp(duelVelocity,desired,1-Mathf.Exp(-(attacking?32:19)*dt));
-            if(duelVelocity.sqrMagnitude>.001f)MoveDuel(duelVelocity*dt);
-            MoveBlend=Mathf.MoveTowards(MoveBlend,Mathf.Clamp01(duelVelocity.magnitude/5),dt*7);
+            if(drive && p<=.25f)duelVelocity=Vector3.zero;
+            else if(flight<=0)duelVelocity=Vector3.Lerp(duelVelocity,desired,1-Mathf.Exp(-(attacking?32:19)*dt));
+            MoveFootwork(duelVelocity*dt,dt);
             var hand=DuelPose.Handle;
             var tip=DuelPose.Edge;
             // Sample the actual contact pose when a fast sweep crosses it between frames.

@@ -8,9 +8,11 @@ namespace TomorinTrial
     [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class TrialBindings
     {
+        internal static bool JumpEnabled=>false;
         public sealed class Entry
         {
             public readonly string Id,Label,Action;
+            internal bool Enabled=>Id!="Jump" || JumpEnabled;
             public readonly string[] Defaults;
             public Entry(string id,string label,string action,string primary,string alternate,string pad)
             {Id=id;Label=label;Action=action;Defaults=new[]{primary,alternate,pad};}
@@ -32,7 +34,7 @@ namespace TomorinTrial
             new Entry("Jump","跳跃","SwordCombat/Jump","<Keyboard>/leftCtrl","<Keyboard>/rightCtrl","<Gamepad>/buttonNorth"),
             new Entry("Heal","使用回复药","SwordCombat/Heal","<Keyboard>/r",null,"<Gamepad>/dpad/up"),
             new Entry("Lock","锁定 / 解除锁定","SwordCombat/Lock","<Keyboard>/tab","<Mouse>/middleButton","<Gamepad>/rightStickPress"),
-            new Entry("QuickTurn","快速转身","SwordCombat/QuickTurn","<Keyboard>/x",null,null),
+            new Entry("QuickTurn","快速转身","SwordCombat/QuickTurn","<Keyboard>/x",null,"<Gamepad>/leftTrigger"),
             new Entry("Pause","暂停菜单","SwordCombat/Pause","<Keyboard>/escape",null,"<Gamepad>/start"),
             new Entry("Upgrade","打开升级选项","SwordCombat/Upgrade","<Keyboard>/t",null,"<Gamepad>/dpad/down"),
             Spells[0],Spells[1]
@@ -86,6 +88,7 @@ namespace TomorinTrial
         public static bool TrySet(Entry entry,int slot,string path,out string error)
         {
             error=null;
+            if(!entry.Enabled){error="此操作暂不可用。";return false;}
             bool pad=path!=null && path.StartsWith("<Gamepad>/",StringComparison.Ordinal);
             if(entry.Defaults[slot]==null || string.IsNullOrEmpty(path) || (slot==2?!pad:!(path.StartsWith("<Keyboard>/",StringComparison.Ordinal)||path.StartsWith("<Mouse>/",StringComparison.Ordinal))))
             {error="请选择此栏对应设备的按键。";return false;}
@@ -109,6 +112,11 @@ namespace TomorinTrial
             var attack=player.FindAction("Player/Attack",true);
             for(int i=0;i<attack.bindings.Count;i++)if(attack.bindings[i].path=="<Keyboard>/enter")attack.ApplyBindingOverride(i,"");
             if(playerEnabled)player.FindActionMap("Player",true).Enable();if(combatEnabled)combat.Enable();
+            if(!JumpEnabled)
+            {
+                player.FindAction("Player/Jump")?.Disable();
+                combat.FindAction("Jump").Disable();
+            }
         }
     }
 }
